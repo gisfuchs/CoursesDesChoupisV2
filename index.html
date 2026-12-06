@@ -1,0 +1,780 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Courses &amp; Repas de la semaine</title>
+<style>
+  :root { --green:#059669; --green-d:#047857; --bg:#f8fafc; --border:#e2e8f0; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:#1e293b; }
+  header { background:var(--green); color:#fff; padding:14px 16px; }
+  header .wrap { max-width:900px; margin:0 auto; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+  h1 { font-size:1.15rem; margin:0; }
+  .sub { font-size:.8rem; opacity:.85; margin-top:2px; }
+  main { max-width:900px; margin:0 auto; padding:12px; }
+  button { cursor:pointer; border:1px solid var(--border); background:#fff; border-radius:8px; padding:7px 12px; font-size:.85rem; }
+  button.primary { background:var(--green); color:#fff; border-color:var(--green); }
+  button.ghost { background:transparent; border:none; }
+  button.danger { color:#dc2626; }
+  select, input, textarea { border:1px solid var(--border); border-radius:8px; padding:7px 8px; font-size:.9rem; font-family:inherit; background:#fff; }
+  textarea { width:100%; font-family:monospace; font-size:.8rem; }
+  .tabs { display:flex; gap:4px; margin-bottom:12px; }
+  .tabs button { border-radius:8px 8px 0 0; border-bottom:none; }
+  .tabs button.active { background:var(--green); color:#fff; border-color:var(--green); }
+  .card { background:#fff; border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:10px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .day { display:grid; grid-template-columns:70px 1fr 1fr; gap:8px; align-items:center; }
+  .day label { font-weight:600; font-size:.85rem; }
+  .slot-label { font-size:.7rem; color:#94a3b8; margin-bottom:2px; }
+  .rec-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:10px; }
+  .slot-wrap { position:relative; }
+  .sugg { position:absolute; top:100%; left:0; right:0; background:#fff; border:1px solid var(--border); border-radius:8px; z-index:60; max-height:180px; overflow:auto; box-shadow:0 6px 16px rgba(0,0,0,.18); display:none; }
+  .sugg div { padding:8px 10px; font-size:.85rem; border-bottom:1px solid #f1f5f9; cursor:pointer; }
+  .sugg div:hover { background:#ecfdf5; }
+  .sugg .create { color:var(--green-d); font-weight:600; }
+  .em-row { display:grid; grid-template-columns:110px 110px 1fr 34px; gap:6px; align-items:center; margin-bottom:6px; }
+  .ing { display:flex; align-items:center; gap:6px; font-size:.85rem; padding:2px 0; }
+  .badge { font-size:.65rem; border:1px solid var(--border); border-radius:999px; padding:1px 8px; color:#64748b; white-space:nowrap; }
+  .ing .name { flex:1; }
+  .ing .del, .rec-head .del { color:#cbd5e1; background:none; border:none; padding:0 4px; }
+  .ing .del:hover, .rec-head .del:hover { color:#dc2626; }
+  ul { list-style:none; margin:6px 0; padding:0; }
+  .cat-title { color:var(--green-d); font-weight:600; margin:14px 0 4px; font-size:.95rem; }
+  .shop-item { display:flex; gap:8px; align-items:flex-start; padding:4px 0; }
+  .shop-item .qty { font-weight:600; }
+  .shop-item .for { font-size:.7rem; color:#94a3b8; }
+  .shop-item.done .txt { text-decoration:line-through; color:#94a3b8; }
+  .modal-bg { position:fixed; inset:0; background:rgba(0,0,0,.4); display:flex; align-items:center; justify-content:center; padding:14px; z-index:50; }
+  .modal { background:#fff; border-radius:12px; max-width:640px; width:100%; max-height:90vh; overflow:auto; padding:18px; }
+  .drawer { position:fixed; top:0; right:0; height:100%; width:min(420px,100%); background:#fff; overflow:auto; padding:18px; box-shadow:-4px 0 20px rgba(0,0,0,.15); z-index:50; }
+  pre.sql { background:#0f172a; color:#e2e8f0; padding:10px; border-radius:8px; font-size:.72rem; overflow:auto; }
+  .note { font-size:.8rem; color:#64748b; }
+  .sync-dot { width:9px; height:9px; border-radius:50%; display:inline-block; margin-right:4px; }
+  .hidden { display:none; }
+  .flex-between { display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div>
+      <h1>🛒 Courses &amp; Repas de la semaine</h1>
+      <div class="sub" id="sub"></div>
+    </div>
+    <div class="row">
+      <button id="btn-sync" title="Synchronisation">⚙️</button>
+      <button class="primary" id="btn-list">Voir la liste</button>
+    </div>
+  </div>
+</header>
+<main>
+  <div class="tabs">
+    <button data-tab="planning" class="active">📅 Planning</button>
+    <button data-tab="recipes">📖 Recettes</button>
+  </div>
+  <div id="tab-planning"></div>
+  <div id="tab-recipes" class="hidden"></div>
+</main>
+
+<script>
+"use strict";
+const DAYS = ["Jeudi","Vendredi","Samedi","Dimanche","Lundi","Mardi","Mercredi","Jeudi suivant"];
+const SLOTS = [{k:"midi",l:"Midi"},{k:"soir",l:"Soir"}];
+const CATS = ["Fruits & Légumes","Viandes & Poissons","Produits laitiers","Épicerie"];
+const LS = "courses-sync-v4";
+
+const SEED_RECIPES = [{"id":"r1","name":"Gnochis Knackis","servings":3,"ingredients":[{"name":"Gnocchis (sachets)","qty":2,"unit":"","cat":"Épicerie"},{"name":"Knackis","qty":6,"unit":"","cat":"Viandes & Poissons"},{"name":"Petites tomates (250g)","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r2","name":"Croques","servings":6,"ingredients":[{"name":"Pain de mie (sachet)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Jambon cru","qty":1,"unit":"","cat":"Viandes & Poissons"},{"name":"Mozza (nb)","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Petites tomates (250g)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Emmental","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Jambon blanc (tr)","qty":2,"unit":"","cat":"Viandes & Poissons"}]},{"id":"r3","name":"œufs à la coque","servings":2,"ingredients":[{"name":"Œufs","qty":6,"unit":"","cat":"Produits laitiers"},{"name":"Accompagnement","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r4","name":"Saucisses","servings":3,"ingredients":[{"name":"Saucisses","qty":4,"unit":"","cat":"Viandes & Poissons"},{"name":"Légume chaud","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Féculent chaud","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r5","name":"Bœuf sauté basilic Thai (livre 2 p 148)","servings":5,"ingredients":[{"name":"Pavé de bœuf (g)","qty":300,"unit":"","cat":"Viandes & Poissons"},{"name":"Sauce teriyaki","qty":1,"unit":"","cat":"Épicerie"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Poivron rouge","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Basilic Thai","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r6","name":"Parmentier de saumon au panais (livre 2 p 242)","servings":7,"ingredients":[{"name":"Pavés de saumon","qty":6,"unit":"","cat":"Viandes & Poissons"},{"name":"Tranches de saumon fumé","qty":4,"unit":"","cat":"Viandes & Poissons"},{"name":"Panais","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Pommes de terre (g)","qty":400,"unit":"","cat":"Épicerie"},{"name":"Crème liquide entière (cl)","qty":20,"unit":"","cat":"Produits laitiers"},{"name":"beurre (g)","qty":20,"unit":"","cat":"Produits laitiers"},{"name":"chapelure (g)","qty":20,"unit":"","cat":"Épicerie"}]},{"id":"r7","name":"Apéro","servings":2,"ingredients":[{"name":"Apéro","qty":1,"unit":"","cat":"Épicerie"},{"name":"Légume apéro","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r8","name":"Pizzas achetées","servings":1,"ingredients":[{"name":"Pizza","qty":2,"unit":"","cat":"Épicerie"}]},{"id":"r9","name":"Salade pates","servings":5,"ingredients":[{"name":"pates (g)","qty":120,"unit":"","cat":"Épicerie"},{"name":"Surimi (batonnets)","qty":12,"unit":"","cat":"Viandes & Poissons"},{"name":"Petites tomates (250g)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Mais","qty":1,"unit":"","cat":"Épicerie"},{"name":"croutons (g)","qty":250,"unit":"","cat":"Épicerie"}]},{"id":"r10","name":"Mijoté de saucisses de morteau (livre 2 p 122)","servings":7,"ingredients":[{"name":"Saucisse de morteau","qty":3,"unit":"","cat":"Viandes & Poissons"},{"name":"carottes","qty":3,"unit":"","cat":"Fruits & Légumes"},{"name":"haricots blanc bocal (g)","qty":800,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Tomates","qty":3,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"bouquet garni","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r11","name":"Tarte thon tomates","servings":4,"ingredients":[{"name":"Tomates","qty":5,"unit":"","cat":"Fruits & Légumes"},{"name":"Pate brisée","qty":1,"unit":"","cat":"Épicerie"},{"name":"Thon (185g égouttés)","qty":2,"unit":"","cat":"Viandes & Poissons"},{"name":"Moutarde (cuillières)","qty":2,"unit":"","cat":"Épicerie"}]},{"id":"r12","name":"Brouillade d'œufs (livre 2 p 302)","servings":5,"ingredients":[{"name":"Œufs","qty":6,"unit":"","cat":"Produits laitiers"},{"name":"Botte d'asperges vertes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Crème liquide entière (cl)","qty":20,"unit":"","cat":"Produits laitiers"},{"name":"Parmesan rapé (g)","qty":30,"unit":"","cat":"Produits laitiers"},{"name":"basilic frais","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r13","name":"Barbecue","servings":3,"ingredients":[{"name":"Pièces de viande","qty":4,"unit":"","cat":"Viandes & Poissons"},{"name":"Paquet de chips","qty":1,"unit":"","cat":"Épicerie"},{"name":"Accompagnement","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r14","name":"Hamburger","servings":6,"ingredients":[{"name":"pain à hamburger","qty":4,"unit":"","cat":"Épicerie"},{"name":"steack haché","qty":4,"unit":"","cat":"Viandes & Poissons"},{"name":"Tomates","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Cornichons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Cheddar","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Emmental","qty":1,"unit":"","cat":"Produits laitiers"}]},{"id":"r15","name":"Porc aux champignons (livre 2 p 110)","servings":8,"ingredients":[{"name":"Sauté de porc (échine) (g)","qty":800,"unit":"","cat":"Viandes & Poissons"},{"name":"Champignons de paris (g)","qty":250,"unit":"","cat":"Fruits & Légumes"},{"name":"Sauje","qty":1,"unit":"","cat":"Épicerie"},{"name":"beurre (g)","qty":10,"unit":"","cat":"Produits laitiers"},{"name":"Lardons fumés (g)","qty":200,"unit":"","cat":"Viandes & Poissons"},{"name":"Crème liquide entière (cl)","qty":30,"unit":"","cat":"Produits laitiers"},{"name":"Fond de veau","qty":1,"unit":"","cat":"Viandes & Poissons"},{"name":"Baies roses","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r16","name":"Poisson simple","servings":2,"ingredients":[{"name":"poisson simple","qty":1,"unit":"","cat":"Viandes & Poissons"},{"name":"riz","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r17","name":"Lieu au lait de coco et aux courgettes (livre 2 p 222)","servings":8,"ingredients":[{"name":"Filets de lieu de 200g chacun","qty":4,"unit":"","cat":"Viandes & Poissons"},{"name":"Lait de coco (cl)","qty":80,"unit":"","cat":"Épicerie"},{"name":"Oignons nouveaux","qty":6,"unit":"","cat":"Viandes & Poissons"},{"name":"Courgettes","qty":4,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Vin blanc (cl)","qty":20,"unit":"","cat":"Épicerie"},{"name":"Curry balti","qty":1,"unit":"","cat":"Épicerie"},{"name":"Riz","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r18","name":"Pates bolognaises","servings":4,"ingredients":[{"name":"Viande haché (g)","qty":250,"unit":"","cat":"Viandes & Poissons"},{"name":"Cappelini","qty":1,"unit":"","cat":"Épicerie"},{"name":"Sauce tomate","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Emmental","qty":1,"unit":"","cat":"Produits laitiers"}]},{"id":"r19","name":"Salade de pommes de terre","servings":5,"ingredients":[{"name":"Pommes de terre (g)","qty":300,"unit":"","cat":"Épicerie"},{"name":"Avocats","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Maïs","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Petites tomates (250g)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Cervelas","qty":1,"unit":"","cat":"Viandes & Poissons"}]},{"id":"r20","name":"Raviolis","servings":1,"ingredients":[{"name":"Raviolis (sachets)","qty":3,"unit":"","cat":"Épicerie"}]},{"id":"r21","name":"risotto d'été (livre 1 p 133)","servings":8,"ingredients":[{"name":"riz arborio (g)","qty":300,"unit":"","cat":"Épicerie"},{"name":"Echalotes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Vin blanc (cl)","qty":8,"unit":"","cat":"Épicerie"},{"name":"Bouillon de volaille","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Parmesan rapé (g)","qty":50,"unit":"","cat":"Produits laitiers"},{"name":"Tomates séchées (g)","qty":50,"unit":"","cat":"Fruits & Légumes"},{"name":"basilic frais","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"beurre (g)","qty":50,"unit":"","cat":"Produits laitiers"}]},{"id":"r22","name":"Blanquette de lotte (livre 1 p 143)","servings":9,"ingredients":[{"name":"Lotte (g)","qty":500,"unit":"","cat":"Viandes & Poissons"},{"name":"carottes","qty":3,"unit":"","cat":"Fruits & Légumes"},{"name":"Fenouil (g)","qty":100,"unit":"","cat":"Fruits & Légumes"},{"name":"Celeri branche (g)","qty":30,"unit":"","cat":"Fruits & Légumes"},{"name":"Echalotes","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Vin blanc (cl)","qty":10,"unit":"","cat":"Épicerie"},{"name":"Bouillon de volaille","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Safran en poudre (g)","qty":2,"unit":"","cat":"Épicerie"},{"name":"Crème liquide entière (cl)","qty":40,"unit":"","cat":"Produits laitiers"}]},{"id":"r23","name":"Petit salé aux lentilles (livre 2 p 114)","servings":10,"ingredients":[{"name":"Petit salé cuit (g)","qty":500,"unit":"","cat":"Viandes & Poissons"},{"name":"Saucisses de montbéliard","qty":4,"unit":"","cat":"Viandes & Poissons"},{"name":"lentilles (g)","qty":300,"unit":"","cat":"Fruits & Légumes"},{"name":"carottes","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Beurre (g)","qty":20,"unit":"","cat":"Produits laitiers"},{"name":"Fond de veau","qty":1,"unit":"","cat":"Viandes & Poissons"},{"name":"Maizena","qty":1,"unit":"","cat":"Épicerie"},{"name":"ail (gousse)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"bouquet garni","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r24","name":"Ribs","servings":3,"ingredients":[{"name":"Ribs","qty":1,"unit":"","cat":"Épicerie"},{"name":"Légume chaud","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Féculent chaud","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r25","name":"Carbonade à la Flamande (livre 2 p 138)","servings":8,"ingredients":[{"name":"Bœuf à mijoter (g)","qty":1000,"unit":"","cat":"Viandes & Poissons"},{"name":"Pommes de terre (g)","qty":600,"unit":"","cat":"Épicerie"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Lardons fumés (g)","qty":200,"unit":"","cat":"Viandes & Poissons"},{"name":"Bière brune (cl)","qty":70,"unit":"","cat":"Épicerie"},{"name":"Bouillon de bœuf","qty":1,"unit":"","cat":"Viandes & Poissons"},{"name":"Pain d'épice (tr)","qty":6,"unit":"","cat":"Épicerie"},{"name":"bouquet garni","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r26","name":"Blanquette de veau (livre 1 p 106)","servings":8,"ingredients":[{"name":"Veau épaule (g)","qty":800,"unit":"","cat":"Viandes & Poissons"},{"name":"Champignons de paris (g)","qty":100,"unit":"","cat":"Fruits & Légumes"},{"name":"carottes","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Celeri branche (g)","qty":30,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"bouquet garni","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Bouillon de volaille","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Crème liquide entière (cl)","qty":30,"unit":"","cat":"Produits laitiers"}]},{"id":"r27","name":"Nouilles chinoises","servings":3,"ingredients":[{"name":"Nouilles chinoises","qty":3,"unit":"","cat":"Épicerie"},{"name":"Accompagnement","qty":1,"unit":"","cat":"Épicerie"},{"name":"Œufs","qty":6,"unit":"","cat":"Produits laitiers"}]},{"id":"r28","name":"Picard Midi","servings":1,"ingredients":[{"name":"Repas midi Picard","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r29","name":"Quiche au poireaux saumon","servings":6,"ingredients":[{"name":"Poireaux (nbre)","qty":4,"unit":"","cat":"Fruits & Légumes"},{"name":"Tranches de saumon fumé","qty":4,"unit":"","cat":"Viandes & Poissons"},{"name":"Œufs","qty":4,"unit":"","cat":"Produits laitiers"},{"name":"Pate brisée","qty":1,"unit":"","cat":"Épicerie"},{"name":"Salade","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Petites tomates (250g)","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r30","name":"Risotto au potimarron et à la sauge (livre 2 p 314)","servings":7,"ingredients":[{"name":"riz arborio (g)","qty":250,"unit":"","cat":"Épicerie"},{"name":"Potimarron","qty":1,"unit":"","cat":"Épicerie"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Vin blanc (cl)","qty":10,"unit":"","cat":"Épicerie"},{"name":"Sauje","qty":1,"unit":"","cat":"Épicerie"},{"name":"Bouillon de volaille","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Parmesan rapé (g)","qty":75,"unit":"","cat":"Produits laitiers"}]},{"id":"r31","name":"Fettucine aux tomates et au balsamique (livre 2 p 352)","servings":8,"ingredients":[{"name":"Fettucine fraiche (g)","qty":400,"unit":"","cat":"Épicerie"},{"name":"Petites tomates (250g)","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Echalotes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":3,"unit":"","cat":"Fruits & Légumes"},{"name":"Citron confit","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Cassonade","qty":1,"unit":"","cat":"Épicerie"},{"name":"Parmesan rapé (g)","qty":50,"unit":"","cat":"Produits laitiers"},{"name":"Romarin (branches)","qty":5,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r32","name":"Boulettes de bœuf et nouilles (livre 2 p 149)","servings":16,"ingredients":[{"name":"Viande haché (g)","qty":600,"unit":"","cat":"Viandes & Poissons"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"gingembre","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Clous de girofle","qty":4,"unit":"","cat":"Épicerie"},{"name":"Cannelle (càc)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Piment d'espelette (càc)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Coulis de tomate (g)","qty":400,"unit":"","cat":"Fruits & Légumes"},{"name":"Lait de coco (cl)","qty":40,"unit":"","cat":"Épicerie"},{"name":"Pain de mie (sachet)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Coriandre fraiche (botte)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Œufs","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Curry balti","qty":1,"unit":"","cat":"Épicerie"},{"name":"Nouilles chinoises natures (g)","qty":400,"unit":"","cat":"Épicerie"},{"name":"Pousses de soja","qty":300,"unit":"","cat":"Épicerie"},{"name":"Sauce soja","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r33","name":"Filet mignon de dinde tandoori (livre 2 p 186)","servings":8,"ingredients":[{"name":"filets mignons de dinde","qty":6,"unit":"","cat":"Viandes & Poissons"},{"name":"yaourt à la grecque","qty":2,"unit":"","cat":"Produits laitiers"},{"name":"jus de citron","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"épices tandoori","qty":1,"unit":"","cat":"Épicerie"},{"name":"Echalotes","qty":3,"unit":"","cat":"Fruits & Légumes"},{"name":"Crème liquide entière (cl)","qty":30,"unit":"","cat":"Produits laitiers"},{"name":"Sauce tomate","qty":15,"unit":"","cat":"Fruits & Légumes"},{"name":"Coriandre fraiche (botte)","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r34","name":"riz cantonais","servings":4,"ingredients":[{"name":"riz","qty":1,"unit":"","cat":"Épicerie"},{"name":"jambon en dés","qty":1,"unit":"","cat":"Viandes & Poissons"},{"name":"Œufs","qty":4,"unit":"","cat":"Produits laitiers"},{"name":"petits pois","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r35","name":"coquillettes jambon","servings":2,"ingredients":[{"name":"coquillettes","qty":350,"unit":"","cat":"Épicerie"},{"name":"Jambon blanc (tr)","qty":4,"unit":"","cat":"Viandes & Poissons"}]},{"id":"r36","name":"tarte au chocolat (livre 1 p 202)","servings":6,"ingredients":[{"name":"Chocolat dessert (g)","qty":250,"unit":"","cat":"Épicerie"},{"name":"Crème liquide entière (cl)","qty":20,"unit":"","cat":"Produits laitiers"},{"name":"beurre (g)","qty":180,"unit":"","cat":"Produits laitiers"},{"name":"farine (g)","qty":300,"unit":"","cat":"Épicerie"},{"name":"sucre glace (g)","qty":110,"unit":"","cat":"Épicerie"},{"name":"Œufs","qty":1,"unit":"","cat":"Produits laitiers"}]},{"id":"r37","name":"Quiche Loraine","servings":6,"ingredients":[{"name":"Pate brisée","qty":1,"unit":"","cat":"Épicerie"},{"name":"Œufs","qty":4,"unit":"","cat":"Produits laitiers"},{"name":"Lardons fumés (g)","qty":200,"unit":"","cat":"Viandes & Poissons"},{"name":"Jambon blanc (tr)","qty":2,"unit":"","cat":"Viandes & Poissons"},{"name":"Crème liquide entière (cl)","qty":25,"unit":"","cat":"Produits laitiers"},{"name":"Lait (cl)","qty":10,"unit":"","cat":"Produits laitiers"}]},{"id":"r38","name":"Purée pomme de terre carotte","servings":6,"ingredients":[{"name":"carottes","qty":4,"unit":"","cat":"Fruits & Légumes"},{"name":"Pommes de terre (g)","qty":800,"unit":"","cat":"Épicerie"},{"name":"Lait (cl)","qty":15,"unit":"","cat":"Produits laitiers"},{"name":"beurre (g)","qty":50,"unit":"","cat":"Produits laitiers"},{"name":"muscade","qty":1,"unit":"","cat":"Épicerie"},{"name":"Jambon blanc (tr)","qty":4,"unit":"","cat":"Viandes & Poissons"}]},{"id":"r39","name":"Saumon à la toscane (livre 2 p229)","servings":8,"ingredients":[{"name":"Pavés de saumon","qty":4,"unit":"","cat":"Viandes & Poissons"},{"name":"pousses d'épinards (g)","qty":250,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Petites tomates (250g)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Crème liquide entière (cl)","qty":20,"unit":"","cat":"Produits laitiers"},{"name":"Fettucine fraiche (g)","qty":400,"unit":"","cat":"Épicerie"},{"name":"Parmesan rapé (g)","qty":40,"unit":"","cat":"Produits laitiers"},{"name":"basilic frais","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r40","name":"Tarte thon","servings":6,"ingredients":[{"name":"Œufs","qty":5,"unit":"","cat":"Produits laitiers"},{"name":"Pate brisée","qty":1,"unit":"","cat":"Épicerie"},{"name":"Thon (185g égouttés)","qty":2,"unit":"","cat":"Viandes & Poissons"},{"name":"Moutarde (cuillières)","qty":2,"unit":"","cat":"Épicerie"},{"name":"Crème liquide entière (cl)","qty":20,"unit":"","cat":"Produits laitiers"},{"name":"Lait (cl)","qty":10,"unit":"","cat":"Produits laitiers"}]},{"id":"r41","name":"Soupe","servings":2,"ingredients":[{"name":"Légumes à soupe","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"croutons (g)","qty":200,"unit":"","cat":"Épicerie"}]},{"id":"r42","name":"Brandade de cabillaud au chou-fleur (livre 2 p 234)","servings":7,"ingredients":[{"name":"Chou-fleur (g)","qty":500,"unit":"","cat":"Fruits & Légumes"},{"name":"Filets de cabillaud","qty":4,"unit":"","cat":"Viandes & Poissons"},{"name":"Pommes de terre (g)","qty":300,"unit":"","cat":"Épicerie"},{"name":"Crème liquide entière (cl)","qty":20,"unit":"","cat":"Produits laitiers"},{"name":"beurre (g)","qty":20,"unit":"","cat":"Produits laitiers"},{"name":"Persil (botte)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r43","name":"Crème de lentille au lard (livre 1 p  08)","servings":6,"ingredients":[{"name":"lentilles (g)","qty":160,"unit":"","cat":"Fruits & Légumes"},{"name":"carottes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Poireaux (nbre)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Lardons fumés (g) / Lard","qty":80,"unit":"","cat":"Viandes & Poissons"},{"name":"Crème liquide entière (cl)","qty":15,"unit":"","cat":"Produits laitiers"}]},{"id":"r44","name":"Raclette","servings":7,"ingredients":[{"name":"Pommes de terre (g)","qty":2000,"unit":"","cat":"Épicerie"},{"name":"Fromage à raclette","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"charcuterie à raclette","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Champignons de paris (g)","qty":500,"unit":"","cat":"Fruits & Légumes"},{"name":"Poivrons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Maïs raclette","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Petits oignons","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r45","name":"Mijoté de porc au cidre, courge et marron (livre 2 p 100)","servings":9,"ingredients":[{"name":"marron précuits (g)","qty":200,"unit":"","cat":"Épicerie"},{"name":"Courge/Potiron (g)","qty":500,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"beurre (g)","qty":25,"unit":"","cat":"Produits laitiers"},{"name":"Cidre brut (cl)","qty":30,"unit":"","cat":"Épicerie"},{"name":"bouquet garni","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"4 épices","qty":1,"unit":"","cat":"Épicerie"},{"name":"Sauté de porc (échine) (g)","qty":1000,"unit":"","cat":"Viandes & Poissons"}]},{"id":"r46","name":"Tajine d'agneau aux pruneaux et amandes (livre 2 p 162)","servings":12,"ingredients":[{"name":"Epaule d'agneau (g)","qty":800,"unit":"","cat":"Viandes & Poissons"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":3,"unit":"","cat":"Fruits & Légumes"},{"name":"Coriandre (poudre, càc)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Cannelle (càc)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Cumin (càc)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Citron vert","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Pruneaux dénoyautés","qty":100,"unit":"","cat":"Fruits & Légumes"},{"name":"Amandes émondées (g)","qty":50,"unit":"","cat":"Fruits & Légumes"},{"name":"Coriandre fraiche (botte)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Persil (botte)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Bouillon de bœuf","qty":1,"unit":"","cat":"Viandes & Poissons"}]},{"id":"r47","name":"Roti de porc simple","servings":2,"ingredients":[{"name":"Roti de porc Echine (kg)","qty":1.5,"unit":"","cat":"Viandes & Poissons"},{"name":"Légume chaud","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r48","name":"Galettes","servings":10,"ingredients":[{"name":"Galettes","qty":4,"unit":"","cat":"Épicerie"},{"name":"Crèpes","qty":6,"unit":"","cat":"Épicerie"},{"name":"Accompagnement","qty":1,"unit":"","cat":"Épicerie"},{"name":"Jambon cru","qty":1,"unit":"","cat":"Viandes & Poissons"},{"name":"Œufs","qty":6,"unit":"","cat":"Produits laitiers"},{"name":"Emmental","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Champignons en tranche (bte)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Mozza (nb)","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Andouillette","qty":1,"unit":"","cat":"Viandes & Poissons"},{"name":"crème fraîche épaisse (g)","qty":1,"unit":"","cat":"Produits laitiers"}]},{"id":"r49","name":"poulet basquaise (livre 1 p 163)","servings":7,"ingredients":[{"name":"Cuisses de poulet (g)","qty":750,"unit":"","cat":"Viandes & Poissons"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Poivron rouge","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Vin blanc (cl)","qty":5,"unit":"","cat":"Épicerie"},{"name":"Tomates concassées (g)","qty":200,"unit":"","cat":"Fruits & Légumes"},{"name":"Bouillon de volaille","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r50","name":"Risotto petit pois jambon (livre 1 p 101)","servings":7,"ingredients":[{"name":"riz arborio (g)","qty":300,"unit":"","cat":"Épicerie"},{"name":"Echalotes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Vin blanc (cl)","qty":8,"unit":"","cat":"Épicerie"},{"name":"Bouillon de volaille","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"petits pois","qty":170,"unit":"","cat":"Fruits & Légumes"},{"name":"Parmesan rapé (g)","qty":30,"unit":"","cat":"Produits laitiers"},{"name":"Jambon cru","qty":80,"unit":"","cat":"Viandes & Poissons"}]},{"id":"r51","name":"Soupe de betterave et patate douce au cumin (livre repas du soir p 12)","servings":5,"ingredients":[{"name":"Betteraves cuites (g)","qty":150,"unit":"","cat":"Fruits & Légumes"},{"name":"Patates douces (g)","qty":200,"unit":"","cat":"Épicerie"},{"name":"Oignon blanc","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Cumin (càc)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Coriandre fraiche (botte)","qty":0.5,"unit":"","cat":"Épicerie"}]},{"id":"r52","name":"Parmentier de patate douce et d'agneau (livre repas du soir p 72)","servings":8,"ingredients":[{"name":"Patates douces (g)","qty":1000,"unit":"","cat":"Épicerie"},{"name":"Epaule d'agneau (g)","qty":1000,"unit":"","cat":"Viandes & Poissons"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Bouillon de bœuf","qty":1,"unit":"","cat":"Viandes & Poissons"},{"name":"Olives (g)","qty":50,"unit":"","cat":"Fruits & Légumes"},{"name":"bouquet garni","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Parmesan rapé (g)","qty":40,"unit":"","cat":"Produits laitiers"}]},{"id":"r53","name":"Œufs cocotte aux carottes (livre 2 p 54)","servings":8,"ingredients":[{"name":"Œufs","qty":4,"unit":"","cat":"Produits laitiers"},{"name":"carottes","qty":4,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Gingembre","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Persil (botte)","qty":0.5,"unit":"","cat":"Fruits & Légumes"},{"name":"basilic frais","qty":0.5,"unit":"","cat":"Fruits & Légumes"},{"name":"Ciboulette fraîche","qty":0.5,"unit":"","cat":"Fruits & Légumes"},{"name":"Cerneaux de noix (poignée)","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r54","name":"Rougail saucisse (livre 1 p 192)","servings":7,"ingredients":[{"name":"Saucisses","qty":4,"unit":"","cat":"Viandes & Poissons"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Gingembre","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Pulpe de tomate (g)","qty":400,"unit":"","cat":"Fruits & Légumes"},{"name":"Bouillon de volaille","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Riz","qty":150,"unit":"","cat":"Épicerie"}]},{"id":"r55","name":"Mijoté de veau aux pommes et au cidre (livre repas du soir p 74)","servings":6,"ingredients":[{"name":"Roti de veau (g)","qty":800,"unit":"","cat":"Viandes & Poissons"},{"name":"Pommes (g)","qty":600,"unit":"","cat":"Épicerie"},{"name":"bouquet garni","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Bouillon de bœuf","qty":1,"unit":"","cat":"Viandes & Poissons"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Cidre brut (cl)","qty":50,"unit":"","cat":"Épicerie"}]},{"id":"r56","name":"Risotto de coquillettes aux champignons (livre repas du soir p 148)","servings":6,"ingredients":[{"name":"coquillettes","qty":400,"unit":"","cat":"Épicerie"},{"name":"Champignons de paris (g)","qty":400,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons nouveaux","qty":3,"unit":"","cat":"Viandes & Poissons"},{"name":"ail (gousse)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Parmesan rapé (g)","qty":40,"unit":"","cat":"Produits laitiers"},{"name":"basilic frais","qty":0.5,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r57","name":"boulettes de viande au lait de coco (livre repas du soir p 68)","servings":9,"ingredients":[{"name":"Viande haché (g)","qty":400,"unit":"","cat":"Viandes & Poissons"},{"name":"Porc haché (g)","qty":200,"unit":"","cat":"Viandes & Poissons"},{"name":"Echalotes","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Pain de mie (sachet)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Œufs","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Huile de pépins de raisin","qty":1,"unit":"","cat":"Épicerie"},{"name":"Lait de coco (cl)","qty":40,"unit":"","cat":"Épicerie"},{"name":"Curcuma","qty":1,"unit":"","cat":"Épicerie"},{"name":"Coriandre fraiche (botte)","qty":0.5,"unit":"","cat":"Épicerie"}]},{"id":"r58","name":"Omelette pomme de terre","servings":2,"ingredients":[{"name":"œufs","qty":5,"unit":"","cat":"Produits laitiers"},{"name":"Pommes de terre (g)","qty":500,"unit":"","cat":"Épicerie"}]},{"id":"r59","name":"riz cantonais (livre repas du soir p 90)","servings":10,"ingredients":[{"name":"Riz","qty":300,"unit":"","cat":"Épicerie"},{"name":"carottes","qty":4,"unit":"","cat":"Fruits & Légumes"},{"name":"Poitrine de porc (g)","qty":150,"unit":"","cat":"Viandes & Poissons"},{"name":"Crevettes crues décortiquées (g)","qty":200,"unit":"","cat":"Viandes & Poissons"},{"name":"petits pois","qty":150,"unit":"","cat":"Fruits & Légumes"},{"name":"Œufs","qty":3,"unit":"","cat":"Produits laitiers"},{"name":"Huile de pépins de raisin","qty":1,"unit":"","cat":"Épicerie"},{"name":"Oignons nouveaux","qty":2,"unit":"","cat":"Viandes & Poissons"},{"name":"Sauce soja","qty":1,"unit":"","cat":"Épicerie"},{"name":"Vinaigre de riz","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r60","name":"Ragout de cochon à la bière (livre repas du soir p 76)","servings":11,"ingredients":[{"name":"Travers de porc (g)","qty":800,"unit":"","cat":"Viandes & Poissons"},{"name":"Bière brune (cl)","qty":50,"unit":"","cat":"Épicerie"},{"name":"Pommes de terre (g)","qty":500,"unit":"","cat":"Épicerie"},{"name":"carottes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Vinaigre de cidre","qty":1,"unit":"","cat":"Épicerie"},{"name":"farine (g)","qty":100,"unit":"","cat":"Épicerie"},{"name":"bouquet garni","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Thym frais","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Persil (botte)","qty":0.5,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r61","name":"Pates et Œufs au plat jambon","servings":3,"ingredients":[{"name":"pates (g)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Œufs","qty":5,"unit":"","cat":"Produits laitiers"},{"name":"Jambon blanc (tr)","qty":2,"unit":"","cat":"Viandes & Poissons"}]},{"id":"r62","name":"Tarte au brocoli, coppa, fromage (livre repas du soir p88)","servings":6,"ingredients":[{"name":"Brocoli","qty":1,"unit":"","cat":"Épicerie"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Fromage de brebis (g)","qty":200,"unit":"","cat":"Produits laitiers"},{"name":"Coppa (g)","qty":50,"unit":"","cat":"Viandes & Poissons"},{"name":"Petites tomates (250g)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Pate brisée","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r63","name":"Cassoulet de la mer (livre 2 p 220)","servings":14,"ingredients":[{"name":"Haddock (g)","qty":250,"unit":"","cat":"Viandes & Poissons"},{"name":"Crevettes décortiquées (nb)","qty":8,"unit":"","cat":"Viandes & Poissons"},{"name":"Pavés de Cabillaud (nb)","qty":2,"unit":"","cat":"Viandes & Poissons"},{"name":"Cocos de Paimpol (g)","qty":600,"unit":"","cat":"Épicerie"},{"name":"Bouillon de légumes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"carottes","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"tomates","qty":4,"unit":"","cat":"Fruits & Légumes"},{"name":"Concentré de tomate (c café)","qty":4,"unit":"","cat":"Fruits & Légumes"},{"name":"Thym","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Lait (cl)","qty":50,"unit":"","cat":"Produits laitiers"},{"name":"Vin blanc (cl)","qty":10,"unit":"","cat":"Épicerie"},{"name":"Aneth","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r64","name":"Cuisses de poulet","servings":1,"ingredients":[{"name":"Cuisses de poulet (g)","qty":1,"unit":"","cat":"Viandes & Poissons"}]},{"id":"r65","name":"escalopes panées","servings":5,"ingredients":[{"name":"escalopes de veau","qty":4,"unit":"","cat":"Viandes & Poissons"},{"name":"Œufs","qty":2,"unit":"","cat":"Produits laitiers"},{"name":"farine (g)","qty":100,"unit":"","cat":"Épicerie"},{"name":"chapelure (g)","qty":100,"unit":"","cat":"Épicerie"},{"name":"pates fraiches","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r66","name":"Caldo verde (livre 1 page 84)","servings":4,"ingredients":[{"name":"Pommes de terre (g)","qty":800,"unit":"","cat":"Épicerie"},{"name":"ail (gousse)","qty":3,"unit":"","cat":"Fruits & Légumes"},{"name":"chou vert (g)","qty":400,"unit":"","cat":"Fruits & Légumes"},{"name":"Saucisses de montbéliard","qty":160,"unit":"","cat":"Viandes & Poissons"}]},{"id":"r67","name":"Cannette sauce aigre douce et ananas (livre 2 page 204)","servings":9,"ingredients":[{"name":"filets de cannette","qty":4,"unit":"","cat":"Épicerie"},{"name":"Ananas (g)","qty":200,"unit":"","cat":"Fruits & Légumes"},{"name":"piments verts","qty":4,"unit":"","cat":"Épicerie"},{"name":"pulpe de tomate (g)","qty":25,"unit":"","cat":"Fruits & Légumes"},{"name":"Vinaigre de cidre","qty":1,"unit":"","cat":"Épicerie"},{"name":"Maizena","qty":1,"unit":"","cat":"Épicerie"},{"name":"sauce d'huitre","qty":1,"unit":"","cat":"Épicerie"},{"name":"sucre (g)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Coriandre fraiche (botte)","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r68","name":"mini hot dogs (livre apéro 1 page 78)","servings":8,"ingredients":[{"name":"Petites saucisses cocktails","qty":16,"unit":"","cat":"Viandes & Poissons"},{"name":"Lait (cl)","qty":15,"unit":"","cat":"Produits laitiers"},{"name":"levure seche (g)","qty":5,"unit":"","cat":"Épicerie"},{"name":"farine (g)","qty":250,"unit":"","cat":"Épicerie"},{"name":"sucre (g)","qty":25,"unit":"","cat":"Épicerie"},{"name":"beurre (g)","qty":40,"unit":"","cat":"Produits laitiers"},{"name":"Œufs","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Oignons frits","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r69","name":"Tartinade au poivrons (livre apéro 1 page 60)","servings":7,"ingredients":[{"name":"Poivrons grillés en bocal (g)","qty":200,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Yaourt grec (nb)","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Paprika","qty":1,"unit":"","cat":"Épicerie"},{"name":"Origan séché","qty":1,"unit":"","cat":"Épicerie"},{"name":"féta (g)","qty":200,"unit":"","cat":"Produits laitiers"},{"name":"menthe (feuilles)","qty":4,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r70","name":"tartinade de chorizo (livre apéro 1 page 152)","servings":5,"ingredients":[{"name":"chorizo doux (g)","qty":200,"unit":"","cat":"Viandes & Poissons"},{"name":"Piment d'espelette (càc)","qty":1,"unit":"","cat":"Épicerie"},{"name":"fromage frais (g)","qty":200,"unit":"","cat":"Produits laitiers"},{"name":"basilic frais","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Concentré de tomate (g)","qty":40,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r71","name":"Esquimaux aux fruits rouges (livre enfants page 74)","servings":5,"ingredients":[{"name":"petits suisses","qty":6,"unit":"","cat":"Produits laitiers"},{"name":"fruits rouges (g)","qty":200,"unit":"","cat":"Fruits & Légumes"},{"name":"sucre (g)","qty":10,"unit":"","cat":"Épicerie"},{"name":"Vanille (gousse)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Eau de fleur d'oranger","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r72","name":"Champignons farcis à l'italienne (livre apéro page 28)","servings":7,"ingredients":[{"name":"Champigons de Paris (unité)","qty":24,"unit":"","cat":"Épicerie"},{"name":"Tomates séchées (g)","qty":100,"unit":"","cat":"Fruits & Légumes"},{"name":"basilic frais","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Jambon cru","qty":200,"unit":"","cat":"Viandes & Poissons"},{"name":"Ricotta (g)","qty":200,"unit":"","cat":"Produits laitiers"},{"name":"pignons de pin (g)","qty":30,"unit":"","cat":"Fruits & Légumes"},{"name":"Parmesan rapé (g)","qty":20,"unit":"","cat":"Produits laitiers"}]},{"id":"r73","name":"Tresse Epi à la crème de saumon (livre apéro page 130)","servings":7,"ingredients":[{"name":"Pâte Feuilletée","qty":1,"unit":"","cat":"Épicerie"},{"name":"Pavés de saumon","qty":2,"unit":"","cat":"Viandes & Poissons"},{"name":"Fromage frais (g)","qty":150,"unit":"","cat":"Produits laitiers"},{"name":"Echalotes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"jus de citron","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Aneth","qty":0.5,"unit":"","cat":"Fruits & Légumes"},{"name":"Œufs","qty":1,"unit":"","cat":"Produits laitiers"}]},{"id":"r74","name":"mini cheeseburgers (livre apéro page 76)","servings":11,"ingredients":[{"name":"Viande haché (g)","qty":300,"unit":"","cat":"Viandes & Poissons"},{"name":"Cheddar","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Lait (cl)","qty":15,"unit":"","cat":"Produits laitiers"},{"name":"Levure seche","qty":1,"unit":"","cat":"Épicerie"},{"name":"farine (g)","qty":250,"unit":"","cat":"Épicerie"},{"name":"sucre (g)","qty":25,"unit":"","cat":"Épicerie"},{"name":"beurre (g)","qty":40,"unit":"","cat":"Produits laitiers"},{"name":"Œufs","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Graines de sésame","qty":1,"unit":"","cat":"Épicerie"},{"name":"laitue","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Petites tomates (250g)","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r75","name":"tartinade de saumon au fromage frais (livre apéro page 104)","servings":6,"ingredients":[{"name":"Tranches de saumon fumé","qty":4,"unit":"","cat":"Viandes & Poissons"},{"name":"Fromage frais (g)","qty":250,"unit":"","cat":"Produits laitiers"},{"name":"Oignons nouveaux","qty":1,"unit":"","cat":"Viandes & Poissons"},{"name":"Citron jaune","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Aneth","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"mini blinis (pas obligatoire)","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r76","name":"Picard Soir","servings":1,"ingredients":[{"name":"Repas soir Picard","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r77","name":"Saucisses de Montbeliard","servings":2,"ingredients":[{"name":"Saucisses de montbéliard","qty":1,"unit":"","cat":"Viandes & Poissons"},{"name":"Féculent chaud","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r78","name":"Tarte au chocolat et à la grenade (desserts facile p20)","servings":9,"ingredients":[{"name":"Caco en poudre (g)","qty":40,"unit":"","cat":"Épicerie"},{"name":"Chocolat dessert (g)","qty":250,"unit":"","cat":"Épicerie"},{"name":"Grenade (g)","qty":30,"unit":"","cat":"Fruits & Légumes"},{"name":"farine (g)","qty":200,"unit":"","cat":"Épicerie"},{"name":"Œufs","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"sucre (g)","qty":130,"unit":"","cat":"Épicerie"},{"name":"beurre (g)","qty":130,"unit":"","cat":"Produits laitiers"},{"name":"Crème liquide entière (cl)","qty":20,"unit":"","cat":"Produits laitiers"},{"name":"sucre glace (g)","qty":5,"unit":"","cat":"Épicerie"}]},{"id":"r79","name":"Crème au chocolat et aux cachuètes (desserts facile p80)","servings":7,"ingredients":[{"name":"Chocolat dessert (g)","qty":100,"unit":"","cat":"Épicerie"},{"name":"Caco en poudre (g)","qty":15,"unit":"","cat":"Épicerie"},{"name":"Cacahuètes (g)","qty":30,"unit":"","cat":"Épicerie"},{"name":"Œufs","qty":2,"unit":"","cat":"Produits laitiers"},{"name":"sucre (g)","qty":60,"unit":"","cat":"Épicerie"},{"name":"Lait (cl)","qty":50,"unit":"","cat":"Produits laitiers"},{"name":"Maizena","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r80","name":"Moules au curry (recette onglet suivant)","servings":7,"ingredients":[{"name":"Curry balti","qty":1,"unit":"","cat":"Épicerie"},{"name":"Vin blanc (cl)","qty":15,"unit":"","cat":"Épicerie"},{"name":"Persil (botte)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Moules (l)","qty":2,"unit":"","cat":"Viandes & Poissons"},{"name":"Crème liquide entière (cl)","qty":10,"unit":"","cat":"Produits laitiers"},{"name":"beurre (g)","qty":50,"unit":"","cat":"Produits laitiers"},{"name":"Echalotes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Frites","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r81","name":"cake pop pieuvre (les enfants cuisinent p 90)","servings":12,"ingredients":[{"name":"Mascarpone","qty":250,"unit":"g","cat":"Produits laitiers"},{"name":"Pate à sucre bleu ciel (bloc)","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Crayon patissier chocolat noir","qty":1,"unit":"","cat":"Épicerie"},{"name":"Tube de perles en sucre colorées","qty":1,"unit":"","cat":"Épicerie"},{"name":"Tube de vermicelles en sucre coloré","qty":1,"unit":"","cat":"Épicerie"},{"name":"Yaourt nature","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"sucre (g)","qty":100,"unit":"","cat":"Épicerie"},{"name":"farine (g)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Œufs","qty":4,"unit":"","cat":"Produits laitiers"},{"name":"Huile de tournesol","qty":1,"unit":"","cat":"Épicerie"},{"name":"levure chimique (g)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Sucre vanillé (sachet)","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r82","name":"Tarte panna cotta à la framboise (desserts faciles p 28)","servings":11,"ingredients":[{"name":"Eau de rose","qty":1,"unit":"","cat":"Épicerie"},{"name":"Framboises fraîches (g)","qty":250,"unit":"","cat":"Fruits & Légumes"},{"name":"farine (g)","qty":200,"unit":"","cat":"Épicerie"},{"name":"Poudre d'amande (g)","qty":60,"unit":"","cat":"Épicerie"},{"name":"sucre glace (g)","qty":50,"unit":"","cat":"Épicerie"},{"name":"beurre (g)","qty":100,"unit":"","cat":"Produits laitiers"},{"name":"Œufs","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Gélatine (feuilles)","qty":2,"unit":"","cat":"Épicerie"},{"name":"Crème liquide entière (cl)","qty":35,"unit":"","cat":"Produits laitiers"},{"name":"sucre (g)","qty":50,"unit":"","cat":"Épicerie"},{"name":"Boutons de rose séchés","qty":8,"unit":"","cat":"Épicerie"}]},{"id":"r83","name":"Crème brûlées aux fruits de la passion (desserts faciles p76)","servings":6,"ingredients":[{"name":"Vanille (gousse)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Fruits de la passion","qty":4,"unit":"","cat":"Fruits & Légumes"},{"name":"Œufs","qty":4,"unit":"","cat":"Produits laitiers"},{"name":"sucre (g)","qty":50,"unit":"","cat":"Épicerie"},{"name":"Crème liquide entière (cl)","qty":40,"unit":"","cat":"Produits laitiers"},{"name":"Cassonade","qty":100,"unit":"","cat":"Épicerie"}]},{"id":"r84","name":"Caramel au beurre salé (desserts faciles p160)","servings":4,"ingredients":[{"name":"Crème liquide entière (cl)","qty":15,"unit":"","cat":"Produits laitiers"},{"name":"Miel (g)","qty":100,"unit":"","cat":"Épicerie"},{"name":"Beurre salé (g)","qty":100,"unit":"","cat":"Produits laitiers"},{"name":"sucre (g)","qty":100,"unit":"","cat":"Épicerie"}]},{"id":"r85","name":"Crème caramel au beurre salé (desserts faciles p72)","servings":6,"ingredients":[{"name":"Crème liquide entière (cl)","qty":20,"unit":"","cat":"Produits laitiers"},{"name":"Miel (g)","qty":100,"unit":"","cat":"Épicerie"},{"name":"Beurre salé (g)","qty":100,"unit":"","cat":"Produits laitiers"},{"name":"sucre (g)","qty":135,"unit":"","cat":"Épicerie"},{"name":"Maizena","qty":30,"unit":"","cat":"Épicerie"},{"name":"Lait (cl)","qty":50,"unit":"","cat":"Produits laitiers"}]},{"id":"r86","name":"Quinoa au poulet et courgettes (mes recettes au companion p18)","servings":5,"ingredients":[{"name":"Quinoa (ou semoule) (g)","qty":250,"unit":"","cat":"Fruits & Légumes"},{"name":"Escalopes de poulet","qty":2,"unit":"","cat":"Viandes & Poissons"},{"name":"Courgettes","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Echalotes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Paprika","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r87","name":"Risotto au poulet et butternut (mes recettes au companion p21)","servings":5,"ingredients":[{"name":"riz arborio (g)","qty":250,"unit":"","cat":"Épicerie"},{"name":"Escalopes de poulet","qty":2,"unit":"","cat":"Viandes & Poissons"},{"name":"courge butternut","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Champignons de paris (g)","qty":250,"unit":"","cat":"Fruits & Légumes"},{"name":"Parmesan rapé (g)","qty":80,"unit":"","cat":"Produits laitiers"}]},{"id":"r88","name":"Fusili au jambon et beaufort (mes recettes au companion p45)","servings":5,"ingredients":[{"name":"Fusillis (g)","qty":320,"unit":"","cat":"Épicerie"},{"name":"Jambon blanc (tr)","qty":3,"unit":"","cat":"Viandes & Poissons"},{"name":"beaufort rapé (g)","qty":100,"unit":"","cat":"Produits laitiers"},{"name":"Bouillon de légumes","qty":60,"unit":"","cat":"Fruits & Légumes"},{"name":"crème fraîche (g)","qty":100,"unit":"","cat":"Produits laitiers"}]},{"id":"r89","name":"Blanquette de saumon aux herbes (mes recettes au companion p53)","servings":7,"ingredients":[{"name":"Filets de saumon","qty":4,"unit":"","cat":"Viandes & Poissons"},{"name":"Crème fleurette (cl)","qty":20,"unit":"","cat":"Produits laitiers"},{"name":"Bouillon de légumes","qty":20,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Aneth","qty":10,"unit":"","cat":"Fruits & Légumes"},{"name":"Panais","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Champignons de paris (g)","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r90","name":"Sandwichs enfants","servings":3,"ingredients":[{"name":"Pain de mie (sachet)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Rosette","qty":1,"unit":"","cat":"Viandes & Poissons"},{"name":"Jambon","qty":1,"unit":"","cat":"Viandes & Poissons"}]},{"id":"r91","name":"Curry de bœuf (mes recettes au companion p30)","servings":5,"ingredients":[{"name":"Viande haché (g)","qty":500,"unit":"","cat":"Viandes & Poissons"},{"name":"carottes","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Pommes de terre (g)","qty":300,"unit":"","cat":"Épicerie"},{"name":"Petits pois surgelés (g)","qty":100,"unit":"","cat":"Fruits & Légumes"},{"name":"Curry balti","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r92","name":"Penne au poulet et bacon (mes recettes au companion p17)","servings":5,"ingredients":[{"name":"Penne (g)","qty":320,"unit":"","cat":"Épicerie"},{"name":"Escalopes de poulet (g)","qty":200,"unit":"","cat":"Viandes & Poissons"},{"name":"Bacon (tranches)","qty":6,"unit":"","cat":"Viandes & Poissons"},{"name":"Pousses d'épinard (g)","qty":200,"unit":"","cat":"Fruits & Légumes"},{"name":"Echalotes","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r93","name":"Saumon fumé","servings":2,"ingredients":[{"name":"Tranches de saumon fumé","qty":4,"unit":"","cat":"Viandes & Poissons"}]},{"id":"r94","name":"repas nous","servings":1,"ingredients":[{"name":"repas nous","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r95","name":"Riz au poivron et lait de coco","servings":5,"ingredients":[{"name":"riz","qty":200,"unit":"","cat":"Épicerie"},{"name":"poivrons","qty":3,"unit":"","cat":"Fruits & Légumes"},{"name":"Lait de coco (cl)","qty":40,"unit":"","cat":"Épicerie"},{"name":"Curcuma","qty":1,"unit":"","cat":"Épicerie"},{"name":"Gingembre","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r96","name":"Riz aux crevettes et curry (Mes recettes au companion p 62)","servings":5,"ingredients":[{"name":"Riz","qty":250,"unit":"","cat":"Épicerie"},{"name":"Crevettes crues décortiquées (g)","qty":500,"unit":"","cat":"Viandes & Poissons"},{"name":"carottes","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Curry","qty":1,"unit":"","cat":"Épicerie"},{"name":"Bouillon de légumes","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r97","name":"Joues de porc au miel et à la moutarde (Recettes de saison p164)","servings":9,"ingredients":[{"name":"Joue de porc (g)","qty":800,"unit":"","cat":"Viandes & Poissons"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Ail (gousse)","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Carottes","qty":4,"unit":"","cat":"Fruits & Légumes"},{"name":"Maizena","qty":1,"unit":"","cat":"Épicerie"},{"name":"Bière (cl)","qty":70,"unit":"","cat":"Épicerie"},{"name":"Moutarde (cuillières)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Bouquet garni","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Miel","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r98","name":"Parmentier de canard aux patates douces (Recettes de saison p 228)","servings":7,"ingredients":[{"name":"Cuisses de confit de canard (cuisses)","qty":4,"unit":"","cat":"Viandes & Poissons"},{"name":"Patates douces (g)","qty":800,"unit":"","cat":"Épicerie"},{"name":"Echalotes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Lait (cl)","qty":15,"unit":"","cat":"Produits laitiers"},{"name":"Beurre (g)","qty":20,"unit":"","cat":"Produits laitiers"},{"name":"Persil (botte)","qty":0.5,"unit":"","cat":"Fruits & Légumes"},{"name":"Chapelure (g)","qty":50,"unit":"","cat":"Épicerie"}]},{"id":"r99","name":"Pizzas maison","servings":6,"ingredients":[{"name":"Champignons de paris (g)","qty":100,"unit":"","cat":"Fruits & Légumes"},{"name":"jambon","qty":1,"unit":"","cat":"Viandes & Poissons"},{"name":"chorizo","qty":1,"unit":"","cat":"Viandes & Poissons"},{"name":"poivrons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Mozza (nb)","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"fromage rapé","qty":1,"unit":"","cat":"Produits laitiers"}]},{"id":"r100","name":"Risotto à la dinde, courgettes et curry (mes recettes au companion, p 25)","servings":5,"ingredients":[{"name":"riz arborio (g)","qty":250,"unit":"","cat":"Épicerie"},{"name":"Blancs de dinde","qty":2,"unit":"","cat":"Viandes & Poissons"},{"name":"Courgettes","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Curry","qty":1,"unit":"","cat":"Épicerie"},{"name":"Bouillon de légumes","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r101","name":"Velouté de courge à la poire et au bleu (mes recettes de saison p150)","servings":9,"ingredients":[{"name":"courge butternut","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Poire (nbre)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Bleu de brebis (g)","qty":50,"unit":"","cat":"Produits laitiers"},{"name":"Bouillon de légumes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Cannelle (càc)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Curry","qty":1,"unit":"","cat":"Épicerie"},{"name":"Muscade","qty":1,"unit":"","cat":"Épicerie"},{"name":"Noisettes (g)","qty":50,"unit":"","cat":"Épicerie"},{"name":"Ciboulette fraîche","qty":10,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r102","name":"Tagine d'agneau (mes recettes de saison p236)","servings":11,"ingredients":[{"name":"Agneau dans le gigot (g)","qty":400,"unit":"","cat":"Viandes & Poissons"},{"name":"ail (gousse)","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Abricots secs (g)","qty":125,"unit":"","cat":"Fruits & Légumes"},{"name":"Miel","qty":1,"unit":"","cat":"Épicerie"},{"name":"Cannelle (càc)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Ras-El-Anout","qty":1,"unit":"","cat":"Épicerie"},{"name":"Amandes émondées (g)","qty":125,"unit":"","cat":"Fruits & Légumes"},{"name":"Bouillon de légumes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Coriandre fraiche (botte)","qty":0.5,"unit":"","cat":"Épicerie"},{"name":"Courgettes","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r103","name":"Coquilettes au chorizo et au parmesan (mes recettes au compagnion p41)","servings":5,"ingredients":[{"name":"coquillettes","qty":300,"unit":"","cat":"Épicerie"},{"name":"Chorizo en rondelles","qty":0.5,"unit":"","cat":"Viandes & Poissons"},{"name":"Parmesan en copeau (g)","qty":60,"unit":"","cat":"Produits laitiers"},{"name":"Blanc de poireaux (nb)","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Bouillon de légumes","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r104","name":"Riz aux saucisses et tomates (mes recettes au compagnion page 34)","servings":5,"ingredients":[{"name":"Riz","qty":250,"unit":"","cat":"Épicerie"},{"name":"Saucisses de Toulouse","qty":2,"unit":"","cat":"Viandes & Poissons"},{"name":"Tomates concassées (g)","qty":250,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Paprika (CaC)","qty":2,"unit":"","cat":"Épicerie"}]},{"id":"r105","name":"Moelleux aux pommes et à la frangipane (mes recettes au compagnion page 270)","servings":9,"ingredients":[{"name":"Citron jaune","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Pommes (g)","qty":300,"unit":"","cat":"Épicerie"},{"name":"farine (g)","qty":150,"unit":"","cat":"Épicerie"},{"name":"levure chimique (g)","qty":4,"unit":"","cat":"Épicerie"},{"name":"sucre (g)","qty":150,"unit":"","cat":"Épicerie"},{"name":"Yaourt grec","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Beurre salé (g)","qty":150,"unit":"","cat":"Produits laitiers"},{"name":"Œufs","qty":3,"unit":"","cat":"Produits laitiers"},{"name":"Poudre d'amande (g)","qty":60,"unit":"","cat":"Épicerie"}]},{"id":"r106","name":"Poulet et légumes à la sauce soja (mes recettes au compagnion p 22)","servings":5,"ingredients":[{"name":"Escalopes de poulet","qty":4,"unit":"","cat":"Viandes & Poissons"},{"name":"carottes","qty":3,"unit":"","cat":"Fruits & Légumes"},{"name":"Poivrons","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"sauce soja","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r107","name":"Porc sauté aux nouilles chinoises (mes recettes de saison p36)","servings":7,"ingredients":[{"name":"Escalopes de porc","qty":4,"unit":"","cat":"Viandes & Poissons"},{"name":"Nouilles chinoises natures (g)","qty":200,"unit":"","cat":"Épicerie"},{"name":"Oignons","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Haricots verts (g)","qty":100,"unit":"","cat":"Fruits & Légumes"},{"name":"Fleurettes de brocolis (g)","qty":100,"unit":"","cat":"Épicerie"},{"name":"Poivrons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"sauce soja sucrée","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r108","name":"Lentilles et Aubergines aux tomates (mes recettes de saison p52)","servings":8,"ingredients":[{"name":"lentilles (g)","qty":250,"unit":"","cat":"Fruits & Légumes"},{"name":"Aubergines","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Tomates","qty":3,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":3,"unit":"","cat":"Fruits & Légumes"},{"name":"Bouillon de légumes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Thym","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Persil (botte)","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r109","name":"Entremet poire chocolat (livre 1 page 236)","servings":9,"ingredients":[{"name":"Speculoos (g)","qty":200,"unit":"","cat":"Épicerie"},{"name":"beurre (g)","qty":40,"unit":"","cat":"Produits laitiers"},{"name":"Gélatine (feuilles)","qty":3,"unit":"","cat":"Épicerie"},{"name":"Crème fleurette (cl)","qty":20,"unit":"","cat":"Produits laitiers"},{"name":"Poires au sirop (g)","qty":350,"unit":"","cat":"Épicerie"},{"name":"Sucre (g)","qty":60,"unit":"","cat":"Épicerie"},{"name":"Mascarpone","qty":120,"unit":"g","cat":"Produits laitiers"},{"name":"Chocolat dessert (g)","qty":100,"unit":"","cat":"Épicerie"},{"name":"Lait (cl)","qty":8,"unit":"","cat":"Produits laitiers"}]},{"id":"r110","name":"Echine caramélisée, carottes et rutabaga (repas du soir p78)","servings":7,"ingredients":[{"name":"Echine de porc (g)","qty":800,"unit":"","cat":"Viandes & Poissons"},{"name":"Carottes (g)","qty":400,"unit":"","cat":"Fruits & Légumes"},{"name":"Rutabaga (g)","qty":300,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Sauce soja","qty":8,"unit":"","cat":"Épicerie"},{"name":"Ciboulette fraîche","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r111","name":"Souris d'agneau","servings":2,"ingredients":[{"name":"Souris d'agneau","qty":4,"unit":"","cat":"Viandes & Poissons"},{"name":"Accompagnement","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r112","name":"riz aux oignons (mes recettes au companion p 83)","servings":4,"ingredients":[{"name":"Riz","qty":200,"unit":"","cat":"Épicerie"},{"name":"Oignons","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Bouillon de légumes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"bouquet garni","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r113","name":"tarte aux poivrons et ossau-iraty (plats du soir au companion p 154)","servings":7,"ingredients":[{"name":"Pate brisée","qty":1,"unit":"","cat":"Épicerie"},{"name":"Poivrons","qty":3,"unit":"","cat":"Fruits & Légumes"},{"name":"Ossau Iraty (g)","qty":200,"unit":"","cat":"Produits laitiers"},{"name":"tomates","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Romarin","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r114","name":"Cake au chorizo poivron olive et feta (mes recettes de saison p94)","servings":11,"ingredients":[{"name":"chorizo","qty":0.5,"unit":"","cat":"Viandes & Poissons"},{"name":"Poivrons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Olives noires dénoyautées (g)","qty":50,"unit":"","cat":"Fruits & Légumes"},{"name":"féta (g)","qty":150,"unit":"","cat":"Produits laitiers"},{"name":"Œufs","qty":3,"unit":"","cat":"Produits laitiers"},{"name":"Lait (cl)","qty":12,"unit":"","cat":"Produits laitiers"},{"name":"farine (g)","qty":150,"unit":"","cat":"Épicerie"},{"name":"levure chimique (g)","qty":4,"unit":"","cat":"Épicerie"},{"name":"Emmental","qty":100,"unit":"","cat":"Produits laitiers"},{"name":"Pistaches (g)","qty":20,"unit":"","cat":"Fruits & Légumes"},{"name":"Persil (botte)","qty":0.5,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r115","name":"Batch cooking - semaine 6 (p 78) - printemps été","servings":38,"ingredients":[{"name":"pois gourmands (g)","qty":250,"unit":"","cat":"Fruits & Légumes"},{"name":"Petites tomates (250g)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"carottes (g)","qty":800,"unit":"","cat":"Fruits & Légumes"},{"name":"radis","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"concombre (nb)","qty":3,"unit":"","cat":"Fruits & Légumes"},{"name":"Courgettes","qty":300,"unit":"","cat":"Fruits & Légumes"},{"name":"navets (g)","qty":100,"unit":"","cat":"Fruits & Légumes"},{"name":"Tomates","qty":4,"unit":"","cat":"Fruits & Légumes"},{"name":"Poivrons","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Citron jaune","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons","qty":3,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":10,"unit":"","cat":"Fruits & Légumes"},{"name":"basilic frais","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Persil (botte)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"menthe (feuilles)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"roquette","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Œufs","qty":4,"unit":"","cat":"Produits laitiers"},{"name":"Parmesan rapé (g)","qty":50,"unit":"","cat":"Produits laitiers"},{"name":"Yaourt grec (g)","qty":250,"unit":"","cat":"Produits laitiers"},{"name":"féta (g)","qty":300,"unit":"","cat":"Produits laitiers"},{"name":"boulettes d'agneau (g)","qty":500,"unit":"","cat":"Viandes & Poissons"},{"name":"Pavés de saumon","qty":4,"unit":"","cat":"Viandes & Poissons"},{"name":"riz","qty":80,"unit":"","cat":"Épicerie"},{"name":"boulgour (g)","qty":100,"unit":"","cat":"Épicerie"},{"name":"semoule (g)","qty":300,"unit":"","cat":"Épicerie"},{"name":"pois chiches secs (g)","qty":400,"unit":"","cat":"Fruits & Légumes"},{"name":"Tomates concassées (g)","qty":800,"unit":"","cat":"Fruits & Légumes"},{"name":"Concentré de tomate (g)","qty":210,"unit":"","cat":"Fruits & Légumes"},{"name":"pois chiches en boite (g)","qty":100,"unit":"","cat":"Fruits & Légumes"},{"name":"pignons de pin (g)","qty":50,"unit":"","cat":"Fruits & Légumes"},{"name":"Huile pour friture","qty":1,"unit":"","cat":"Épicerie"},{"name":"Farine (g)","qty":50,"unit":"","cat":"Épicerie"},{"name":"levure chimique (g)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Bouillon de volaille","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Cumin (càc)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Paprika (CaC)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Ras-El-Anout","qty":1,"unit":"","cat":"Épicerie"},{"name":"laurier","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r116","name":"Batch cooking - semaine 1 (p 92) - automne hiver","servings":43,"ingredients":[{"name":"carottes (g)","qty":300,"unit":"","cat":"Fruits & Légumes"},{"name":"Pommes de terre (g)","qty":800,"unit":"","cat":"Épicerie"},{"name":"Champignons de paris (g)","qty":250,"unit":"","cat":"Fruits & Légumes"},{"name":"chou vert (feuilles)","qty":8,"unit":"","cat":"Fruits & Légumes"},{"name":"Salade (sachet)","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Poires (nb)","qty":2,"unit":"","cat":"Épicerie"},{"name":"Noix","qty":1,"unit":"poignée","cat":"Fruits & Légumes"},{"name":"Oignons rouges","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons jaunes","qty":3,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":4,"unit":"","cat":"Fruits & Légumes"},{"name":"Persil (botte)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Œufs","qty":6,"unit":"","cat":"Produits laitiers"},{"name":"Lait (cl)","qty":15,"unit":"","cat":"Produits laitiers"},{"name":"Beurre salé (g)","qty":100,"unit":"","cat":"Produits laitiers"},{"name":"beurre doux (g)","qty":160,"unit":"","cat":"Produits laitiers"},{"name":"crème fraîche épaisse (cl)","qty":15,"unit":"","cat":"Produits laitiers"},{"name":"Crème liquide entière (cl)","qty":35,"unit":"","cat":"Produits laitiers"},{"name":"Yaourt grec (nb)","qty":2,"unit":"","cat":"Produits laitiers"},{"name":"Crottin de chèvre cendré (nb)","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Fromage rapé","qty":100,"unit":"","cat":"Produits laitiers"},{"name":"pates fraiches","qty":300,"unit":"","cat":"Épicerie"},{"name":"Blancs de poulet (nb)","qty":4,"unit":"","cat":"Viandes & Poissons"},{"name":"Viande haché (g)","qty":500,"unit":"","cat":"Viandes & Poissons"},{"name":"Riz complet (g)","qty":40,"unit":"","cat":"Épicerie"},{"name":"Quinoa (g)","qty":150,"unit":"","cat":"Fruits & Légumes"},{"name":"Tofu fumé (g)","qty":200,"unit":"","cat":"Épicerie"},{"name":"levure seche (g)","qty":10,"unit":"","cat":"Épicerie"},{"name":"Flocons d'avoine (g)","qty":40,"unit":"","cat":"Épicerie"},{"name":"Concentré de tomate (g)","qty":140,"unit":"","cat":"Fruits & Légumes"},{"name":"Coulis de tomate (g)","qty":20,"unit":"","cat":"Fruits & Légumes"},{"name":"Haricots rouges en boite (g)","qty":400,"unit":"","cat":"Fruits & Légumes"},{"name":"Maïs","qty":100,"unit":"","cat":"Fruits & Légumes"},{"name":"Bouillon de légumes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Vinaigre doux","qty":1,"unit":"","cat":"Épicerie"},{"name":"Moutarde (cuillières)","qty":5,"unit":"","cat":"Épicerie"},{"name":"Fécule de maïs","qty":1,"unit":"","cat":"Épicerie"},{"name":"Miel (g)","qty":10,"unit":"","cat":"Épicerie"},{"name":"sucre en poudre","qty":1,"unit":"","cat":"Épicerie"},{"name":"Graines de sésame","qty":1,"unit":"","cat":"Épicerie"},{"name":"bouillon de volaille","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Muscade","qty":1,"unit":"","cat":"Épicerie"},{"name":"Herbes de provence","qty":1,"unit":"","cat":"Épicerie"},{"name":"farine (g)","qty":510,"unit":"","cat":"Épicerie"}]},{"id":"r117","name":"Batch cooking - semaine 6 (p 152) - automne hiver","servings":35,"ingredients":[{"name":"carottes","qty":3,"unit":"","cat":"Fruits & Légumes"},{"name":"Panais","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Patates douces (g)","qty":2,"unit":"","cat":"Épicerie"},{"name":"Champignons de paris (g)","qty":500,"unit":"","cat":"Fruits & Légumes"},{"name":"pousses d'épinards (g)","qty":1000,"unit":"","cat":"Fruits & Légumes"},{"name":"Potimarron","qty":1,"unit":"","cat":"Épicerie"},{"name":"Pommes de terre (g)","qty":200,"unit":"","cat":"Épicerie"},{"name":"Salade (sachet)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons jaunes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons rouges","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Œufs","qty":3,"unit":"","cat":"Produits laitiers"},{"name":"Lait (cl)","qty":60,"unit":"","cat":"Produits laitiers"},{"name":"Beurre salé (g)","qty":70,"unit":"","cat":"Produits laitiers"},{"name":"Parmesan rapé (g)","qty":60,"unit":"","cat":"Produits laitiers"},{"name":"féta (g)","qty":200,"unit":"","cat":"Produits laitiers"},{"name":"Pate Filo (feuilles)","qty":10,"unit":"","cat":"Épicerie"},{"name":"Lasagnes fraiches (feuilles)","qty":5,"unit":"","cat":"Épicerie"},{"name":"Blancs de poulet (nb)","qty":500,"unit":"","cat":"Viandes & Poissons"},{"name":"Viande haché (g)","qty":500,"unit":"","cat":"Viandes & Poissons"},{"name":"jambon en dés (g)","qty":200,"unit":"","cat":"Viandes & Poissons"},{"name":"Riz","qty":100,"unit":"","cat":"Épicerie"},{"name":"farine (g)","qty":90,"unit":"","cat":"Épicerie"},{"name":"Flocons d'avoine (g)","qty":150,"unit":"","cat":"Épicerie"},{"name":"Tomates concassées (g)","qty":400,"unit":"","cat":"Fruits & Légumes"},{"name":"Haricots rouges en boite (g)","qty":250,"unit":"","cat":"Fruits & Légumes"},{"name":"Maïs","qty":100,"unit":"","cat":"Fruits & Légumes"},{"name":"Poivrons grillés en bocal (g)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Crème de coco (cl)","qty":20,"unit":"","cat":"Épicerie"},{"name":"Vinaigre doux","qty":1,"unit":"","cat":"Épicerie"},{"name":"Moutarde (cuillières)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Bouillon de légumes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Coriandre (poudre, càc)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Paprika (CaC)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Piment d'espelette (càc)","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r118","name":"Batch cooking - semaine 5 (p 140) - automne hiver","servings":37,"ingredients":[{"name":"Poivrons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Chou-fleur (g)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"carottes","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"laitue","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Avocats","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Citron jaune","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons jaunes","qty":3,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons rouges","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":8,"unit":"","cat":"Fruits & Légumes"},{"name":"Gingembre","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Lait (cl)","qty":50,"unit":"","cat":"Produits laitiers"},{"name":"Beurre salé (g)","qty":50,"unit":"","cat":"Produits laitiers"},{"name":"Mascarpone","qty":300,"unit":"g","cat":"Produits laitiers"},{"name":"Reblochon","qty":0.5,"unit":"","cat":"Produits laitiers"},{"name":"féta (g)","qty":200,"unit":"","cat":"Produits laitiers"},{"name":"Fettucine fraiche (g)","qty":300,"unit":"","cat":"Épicerie"},{"name":"Escalopes de poulet (g)","qty":400,"unit":"","cat":"Viandes & Poissons"},{"name":"Viande haché (g)","qty":500,"unit":"","cat":"Viandes & Poissons"},{"name":"Coppa (g)","qty":150,"unit":"","cat":"Viandes & Poissons"},{"name":"Crevettes décortiquées (g)","qty":500,"unit":"","cat":"Viandes & Poissons"},{"name":"Riz","qty":100,"unit":"","cat":"Épicerie"},{"name":"lentilles (g)","qty":300,"unit":"","cat":"Fruits & Légumes"},{"name":"farine (g)","qty":190,"unit":"","cat":"Épicerie"},{"name":"farine de mais (g)","qty":150,"unit":"","cat":"Épicerie"},{"name":"Lait de coco (cl)","qty":25,"unit":"","cat":"Épicerie"},{"name":"Concentré de tomate (g)","qty":210,"unit":"","cat":"Fruits & Légumes"},{"name":"Coulis de tomate (g)","qty":200,"unit":"","cat":"Fruits & Légumes"},{"name":"Tomates séchées (g)","qty":100,"unit":"","cat":"Fruits & Légumes"},{"name":"Haricots rouges en boite (g)","qty":200,"unit":"","cat":"Fruits & Légumes"},{"name":"Maïs","qty":100,"unit":"","cat":"Fruits & Légumes"},{"name":"Dattes (nb)","qty":6,"unit":"","cat":"Épicerie"},{"name":"Huile de tournesol","qty":1,"unit":"","cat":"Épicerie"},{"name":"Bouillon de volaille","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Cannelle (càc)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Cumin (càc)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Curry","qty":1,"unit":"","cat":"Épicerie"},{"name":"muscade","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r119","name":"Batch cooking - semaine 2 (p 104) - automne hiver","servings":43,"ingredients":[{"name":"Champignons de paris (g)","qty":250,"unit":"","cat":"Fruits & Légumes"},{"name":"Endives (nb)","qty":5,"unit":"","cat":"Fruits & Légumes"},{"name":"Pommes de terre (g)","qty":200,"unit":"","cat":"Épicerie"},{"name":"Patates douces (g)","qty":200,"unit":"","cat":"Épicerie"},{"name":"carottes (g)","qty":300,"unit":"","cat":"Fruits & Légumes"},{"name":"Noix","qty":50,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons rouges","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons jaunes","qty":3,"unit":"","cat":"Fruits & Légumes"},{"name":"Echalotes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":5,"unit":"","cat":"Fruits & Légumes"},{"name":"Œufs","qty":3,"unit":"","cat":"Produits laitiers"},{"name":"Beurre salé (g)","qty":165,"unit":"","cat":"Produits laitiers"},{"name":"Crème liquide entière (cl)","qty":35,"unit":"","cat":"Produits laitiers"},{"name":"Fromage rapé (g)","qty":80,"unit":"","cat":"Produits laitiers"},{"name":"Fromage blanc (g)","qty":125,"unit":"","cat":"Produits laitiers"},{"name":"pates fraiches","qty":300,"unit":"","cat":"Épicerie"},{"name":"Cuisses de poulet (g)","qty":4,"unit":"","cat":"Viandes & Poissons"},{"name":"Filet mignon (g)","qty":800,"unit":"","cat":"Viandes & Poissons"},{"name":"Viande haché (g)","qty":500,"unit":"","cat":"Viandes & Poissons"},{"name":"semoule (g)","qty":100,"unit":"","cat":"Épicerie"},{"name":"Quinoa (g)","qty":250,"unit":"","cat":"Fruits & Légumes"},{"name":"Tomates concassées (g)","qty":200,"unit":"","cat":"Fruits & Légumes"},{"name":"pois chiches en boite (g)","qty":200,"unit":"","cat":"Fruits & Légumes"},{"name":"Raisins secs (g)","qty":100,"unit":"","cat":"Épicerie"},{"name":"Pruneaux dénoyautés","qty":400,"unit":"","cat":"Fruits & Légumes"},{"name":"Sauce Barbecue (g)","qty":100,"unit":"","cat":"Viandes & Poissons"},{"name":"Sirop d'érable (g)","qty":40,"unit":"","cat":"Épicerie"},{"name":"Citron confit","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Vin blanc (cl)","qty":20,"unit":"","cat":"Épicerie"},{"name":"Haricots verts surgelés (g)","qty":200,"unit":"","cat":"Fruits & Légumes"},{"name":"chapelure (g)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Moutarde (cuillières)","qty":1,"unit":"","cat":"Épicerie"},{"name":"farine (g)","qty":240,"unit":"","cat":"Épicerie"},{"name":"Miel","qty":1,"unit":"","cat":"Épicerie"},{"name":"sucre (g)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Bouillon de légumes","qty":4,"unit":"","cat":"Fruits & Légumes"},{"name":"Fond de veau","qty":1,"unit":"","cat":"Viandes & Poissons"},{"name":"Cannelle (càc)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Cumin (càc)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Curcuma","qty":1,"unit":"","cat":"Épicerie"},{"name":"Gingembre","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Paprika (CaC)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Herbes de provence","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r120","name":"Velouté de butternut, crevettes au curry (apéritifs dinatoires p. 100)","servings":8,"ingredients":[{"name":"Butternut (g)","qty":800,"unit":"","cat":"Fruits & Légumes"},{"name":"Crevettes décortiquées (g)","qty":200,"unit":"","cat":"Viandes & Poissons"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Bouillon de volaille","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Ail (gousse)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"curry","qty":1,"unit":"","cat":"Épicerie"},{"name":"Lait de coco (cl)","qty":10,"unit":"","cat":"Épicerie"},{"name":"Coriandre fraiche (botte)","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r121","name":"Mini tartelettes aux oignons confits et chèvre (livre Apéro dinatoires P26)","servings":6,"ingredients":[{"name":"Pate brisée","qty":1,"unit":"","cat":"Épicerie"},{"name":"Oignons","qty":5,"unit":"","cat":"Fruits & Légumes"},{"name":"Buche de chèvre (nb)","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Beurre salé (g)","qty":20,"unit":"","cat":"Produits laitiers"},{"name":"sucre (g)","qty":3,"unit":"","cat":"Épicerie"},{"name":"Thym","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r122","name":"Lasagnes (Livre 1 n°103)","servings":11,"ingredients":[{"name":"Viande haché (g)","qty":300,"unit":"","cat":"Viandes & Poissons"},{"name":"ail (gousse)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Tomates pelées (g)","qty":500,"unit":"","cat":"Fruits & Légumes"},{"name":"Origan séché","qty":1,"unit":"","cat":"Épicerie"},{"name":"farine (g)","qty":50,"unit":"","cat":"Épicerie"},{"name":"beurre (g)","qty":50,"unit":"","cat":"Produits laitiers"},{"name":"Lait (cl)","qty":50,"unit":"","cat":"Produits laitiers"},{"name":"muscade","qty":1,"unit":"","cat":"Épicerie"},{"name":"Lasagnes fraiches (feuilles)","qty":10,"unit":"","cat":"Épicerie"},{"name":"Fromage rapé (g)","qty":100,"unit":"","cat":"Produits laitiers"}]},{"id":"r123","name":"Batch cooking - semaine 1 (p 18) - printemps été","servings":43,"ingredients":[{"name":"Brocoli","qty":1,"unit":"","cat":"Épicerie"},{"name":"Poivrons","qty":3,"unit":"","cat":"Fruits & Légumes"},{"name":"Tomates","qty":4,"unit":"","cat":"Fruits & Légumes"},{"name":"Aubergines","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Courgettes","qty":4,"unit":"","cat":"Fruits & Légumes"},{"name":"Salade (sachet)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Citron jaune","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons rouges","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":9,"unit":"","cat":"Fruits & Légumes"},{"name":"Œufs","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Lait (cl)","qty":15,"unit":"","cat":"Produits laitiers"},{"name":"beurre (g)","qty":160,"unit":"","cat":"Produits laitiers"},{"name":"Cheddar","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Emmental","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Fromage frais (g)","qty":120,"unit":"","cat":"Produits laitiers"},{"name":"Cuisses de poulet (g)","qty":750,"unit":"","cat":"Viandes & Poissons"},{"name":"steack haché","qty":3,"unit":"","cat":"Viandes & Poissons"},{"name":"Crevettes décortiquées (g)","qty":500,"unit":"","cat":"Viandes & Poissons"},{"name":"Pain complet (tr)","qty":4,"unit":"","cat":"Épicerie"},{"name":"levure seche (g)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Nouilles chinoises","qty":200,"unit":"","cat":"Épicerie"},{"name":"Riz","qty":120,"unit":"","cat":"Épicerie"},{"name":"Tomates concassées (g)","qty":200,"unit":"","cat":"Fruits & Légumes"},{"name":"Tomates pelées (g)","qty":750,"unit":"","cat":"Fruits & Légumes"},{"name":"Concentré de tomate (g)","qty":70,"unit":"","cat":"Fruits & Légumes"},{"name":"Crème de coco (cl)","qty":20,"unit":"","cat":"Épicerie"},{"name":"Vin blanc (cl)","qty":5,"unit":"","cat":"Épicerie"},{"name":"huile de sésame (cl)","qty":5,"unit":"","cat":"Épicerie"},{"name":"farine (g)","qty":490,"unit":"","cat":"Épicerie"},{"name":"Vinaigre de vin (cl)","qty":4,"unit":"","cat":"Épicerie"},{"name":"Moutarde (cuillières)","qty":5,"unit":"","cat":"Épicerie"},{"name":"Cassonade","qty":1,"unit":"","cat":"Épicerie"},{"name":"sucre (g)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Miel (g)","qty":20,"unit":"","cat":"Épicerie"},{"name":"Graines de sésame","qty":1,"unit":"","cat":"Épicerie"},{"name":"Bouillon de volaille","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Curcuma","qty":1,"unit":"","cat":"Épicerie"},{"name":"Curry","qty":1,"unit":"","cat":"Épicerie"},{"name":"piment doux","qty":1,"unit":"","cat":"Épicerie"},{"name":"Clous de girofle","qty":1,"unit":"","cat":"Épicerie"},{"name":"baton de cannelle","qty":1,"unit":"","cat":"Épicerie"},{"name":"Herbes de provence","qty":1,"unit":"","cat":"Épicerie"},{"name":"Mozza (nb)","qty":1,"unit":"","cat":"Produits laitiers"}]},{"id":"r124","name":"Batch cooking - semaine 3 (p 42) - printemps été","servings":35,"ingredients":[{"name":"Petites tomates (250g)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Tomates (gr)","qty":500,"unit":"","cat":"Fruits & Légumes"},{"name":"courgettes (g)","qty":1000,"unit":"","cat":"Fruits & Légumes"},{"name":"Poivrons","qty":3,"unit":"","cat":"Fruits & Légumes"},{"name":"Aubergines","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Salade (sachet)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"basilic frais","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons","qty":4,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":5,"unit":"","cat":"Fruits & Légumes"},{"name":"œufs","qty":7,"unit":"","cat":"Produits laitiers"},{"name":"lait (cl)","qty":30,"unit":"","cat":"Produits laitiers"},{"name":"fromage rapé (g)","qty":100,"unit":"","cat":"Produits laitiers"},{"name":"Mozza (nb)","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Parmesan rapé (g)","qty":50,"unit":"","cat":"Produits laitiers"},{"name":"Escalopes de poulet","qty":4,"unit":"","cat":"Viandes & Poissons"},{"name":"jambon en dés (g)","qty":1,"unit":"","cat":"Viandes & Poissons"},{"name":"chorizo en dés","qty":1,"unit":"","cat":"Viandes & Poissons"},{"name":"levure chimique (g)","qty":1,"unit":"","cat":"Épicerie"},{"name":"levure seche (g)","qty":1,"unit":"","cat":"Épicerie"},{"name":"riz","qty":120,"unit":"","cat":"Épicerie"},{"name":"Penne (g)","qty":400,"unit":"","cat":"Épicerie"},{"name":"lait de coco (cl)","qty":20,"unit":"","cat":"Épicerie"},{"name":"Thon (185g égouttés)","qty":2,"unit":"","cat":"Viandes & Poissons"},{"name":"Macédoine de légumes (sans sauce) (g)","qty":100,"unit":"","cat":"Fruits & Légumes"},{"name":"Champignons en tranche (bte)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Sauce tomate assaisonnée pour les gaufres","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"pignons de pin (g)","qty":40,"unit":"","cat":"Fruits & Légumes"},{"name":"huile de sésame (cl)","qty":1,"unit":"","cat":"Épicerie"},{"name":"vinaigre doux","qty":1,"unit":"","cat":"Épicerie"},{"name":"sauce soja","qty":1,"unit":"","cat":"Épicerie"},{"name":"farine (g)","qty":470,"unit":"","cat":"Épicerie"},{"name":"sucre en poudre","qty":1,"unit":"","cat":"Épicerie"},{"name":"Bouillon de légumes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Epice saté","qty":1,"unit":"","cat":"Épicerie"},{"name":"Laurier","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r125","name":"Cake Olives lardon Cécile","servings":6,"ingredients":[{"name":"farine (g)","qty":200,"unit":"","cat":"Épicerie"},{"name":"levure chimique (g)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Lait (cl)","qty":10,"unit":"","cat":"Produits laitiers"},{"name":"Fromage rapé (g)","qty":100,"unit":"","cat":"Produits laitiers"},{"name":"jambon en dés (g)","qty":200,"unit":"","cat":"Viandes & Poissons"},{"name":"Olives vertes (g)","qty":150,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r126","name":"salade composée","servings":4,"ingredients":[{"name":"Salade (sachet)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Fromage pour salade composée","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Jambon cru","qty":1,"unit":"","cat":"Viandes & Poissons"},{"name":"croutons (g)","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r127","name":"Lingots d'or de gringotts (livre harry potter)","servings":10,"ingredients":[{"name":"Curcuma","qty":1,"unit":"","cat":"Épicerie"},{"name":"mayonnaise","qty":1,"unit":"","cat":"Épicerie"},{"name":"yaourt à la grecque","qty":60,"unit":"g","cat":"Produits laitiers"},{"name":"Oignons nouveaux","qty":2,"unit":"","cat":"Viandes & Poissons"},{"name":"Chutney de mangue","qty":1,"unit":"","cat":"Épicerie"},{"name":"Filets de cabillaud","qty":450,"unit":"","cat":"Viandes & Poissons"},{"name":"farine (g)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Œufs","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"chapelure (g)","qty":100,"unit":"","cat":"Épicerie"},{"name":"Huile de tournesol","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r128","name":"Poisson à la brésilienne (mes recettes de saison p246)","servings":8,"ingredients":[{"name":"Dos de lotte (g)","qty":600,"unit":"","cat":"Viandes & Poissons"},{"name":"carottes","qty":3,"unit":"","cat":"Fruits & Légumes"},{"name":"Tomates concassées (g)","qty":400,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":3,"unit":"","cat":"Fruits & Légumes"},{"name":"Gingembre","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Lait de coco (cl)","qty":200,"unit":"","cat":"Épicerie"},{"name":"Coriandre fraiche (botte)","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r129","name":"La quesadilla du Mexique (Chef club - les recettes du monde p40)","servings":8,"ingredients":[{"name":"Tomates","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Avocats","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Citron vert","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Tortilla","qty":2,"unit":"","cat":"Épicerie"},{"name":"Cheddar rapé (g)","qty":25,"unit":"","cat":"Produits laitiers"},{"name":"Emmental","qty":25,"unit":"","cat":"Produits laitiers"},{"name":"Maïs","qty":35,"unit":"","cat":"Fruits & Légumes"},{"name":"crème fraîche (g)","qty":1,"unit":"","cat":"Produits laitiers"}]},{"id":"r130","name":"Papillotes de saumon au pesto (livre companio batch cooking printemps été semaine 6)","servings":6,"ingredients":[{"name":"basilic frais","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Parmesan rapé (g)","qty":50,"unit":"","cat":"Produits laitiers"},{"name":"pignons de pin (g)","qty":50,"unit":"","cat":"Fruits & Légumes"},{"name":"Pavés de saumon","qty":4,"unit":"","cat":"Viandes & Poissons"},{"name":"Petites tomates (250g)","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r131","name":"one pot riz et haricots rouges chorizo (page 24)","servings":5,"ingredients":[{"name":"chorizo en dés","qty":100,"unit":"","cat":"Viandes & Poissons"},{"name":"Riz","qty":150,"unit":"","cat":"Épicerie"},{"name":"Petites tomates (250g)","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Haricots rouges en boite (g)","qty":150,"unit":"","cat":"Fruits & Légumes"},{"name":"Persil (botte)","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r132","name":"one pot riz aux saucisses de Montbéliard (page 34)","servings":5,"ingredients":[{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Saucisses de montbéliard","qty":2,"unit":"","cat":"Viandes & Poissons"},{"name":"Riz","qty":300,"unit":"","cat":"Épicerie"},{"name":"Pulpe de tomate (g)","qty":250,"unit":"","cat":"Fruits & Légumes"},{"name":"Persil (botte)","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r133","name":"one pot campagnard au bœuf pdt (page 58)","servings":5,"ingredients":[{"name":"Pommes de terre (g)","qty":700,"unit":"","cat":"Épicerie"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Viande haché (g)","qty":350,"unit":"","cat":"Viandes & Poissons"},{"name":"crème fraîche (g)","qty":30,"unit":"","cat":"Produits laitiers"},{"name":"œufs","qty":4,"unit":"","cat":"Produits laitiers"}]},{"id":"r134","name":"one pot pasta aux sardines (page 21)","servings":5,"ingredients":[{"name":"Spaghettis (g)","qty":400,"unit":"","cat":"Épicerie"},{"name":"Sardines à l'huile (boites)","qty":2,"unit":"","cat":"Viandes & Poissons"},{"name":"Petites tomates (250g)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"câpres (g)","qty":60,"unit":"","cat":"Fruits & Légumes"},{"name":"Burrata (nb)","qty":2,"unit":"","cat":"Produits laitiers"}]},{"id":"r135","name":"one pot gnocchis aux saucisses de Montbéliard (p62)","servings":5,"ingredients":[{"name":"Saucisses de montbéliard","qty":2,"unit":"","cat":"Viandes & Poissons"},{"name":"Gnocchis (sachets)","qty":400,"unit":"","cat":"Épicerie"},{"name":"Parmesan rapé (g)","qty":100,"unit":"","cat":"Produits laitiers"},{"name":"basilic frais","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Sauce tomate","qty":250,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r136","name":"one pot pasta au gorgonzola speck et brocolis (p10)","servings":5,"ingredients":[{"name":"pates courtes (g)","qty":250,"unit":"","cat":"Épicerie"},{"name":"Gorgonzola (g)","qty":200,"unit":"","cat":"Produits laitiers"},{"name":"Brocoli","qty":1,"unit":"","cat":"Épicerie"},{"name":"pignons de pin (g)","qty":30,"unit":"","cat":"Fruits & Légumes"},{"name":"Speck (tr)","qty":4,"unit":"","cat":"Viandes & Poissons"}]},{"id":"r137","name":"one pot nouilles sautées (p18)","servings":5,"ingredients":[{"name":"Nouilles chinoises natures (g)","qty":250,"unit":"","cat":"Épicerie"},{"name":"carottes","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Courgettes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Crevettes décortiquées (g)","qty":400,"unit":"","cat":"Viandes & Poissons"},{"name":"Sauce soja","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r138","name":"one pot pasta a la feta (p22)","servings":5,"ingredients":[{"name":"pates courtes (g)","qty":250,"unit":"","cat":"Épicerie"},{"name":"féta (g)","qty":200,"unit":"","cat":"Produits laitiers"},{"name":"Petites tomates (250g)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Citron jaune","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"basilic frais","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r139","name":"one pot rice veau champignons (p26)","servings":5,"ingredients":[{"name":"Veau haché (g)","qty":350,"unit":"","cat":"Viandes & Poissons"},{"name":"Champignons de paris (g)","qty":200,"unit":"","cat":"Fruits & Légumes"},{"name":"Riz","qty":250,"unit":"","cat":"Épicerie"},{"name":"Parmesan en copeau (g)","qty":90,"unit":"","cat":"Produits laitiers"},{"name":"basilic frais","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r140","name":"aubergines au four","servings":6,"ingredients":[{"name":"Aubergines","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Jambon cru","qty":1,"unit":"","cat":"Viandes & Poissons"},{"name":"Mozza (nb)","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Sauce tomate","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Fromage rapé (g)","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Papier sulfurisé","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r141","name":"Légumes farcis","servings":6,"ingredients":[{"name":"Viande haché (g)","qty":400,"unit":"","cat":"Viandes & Poissons"},{"name":"Porc haché (g)","qty":200,"unit":"","cat":"Viandes & Poissons"},{"name":"Pain de mie (sachet)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Œufs","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Légumes à farcir","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":2,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r142","name":"Omelette champignons","servings":2,"ingredients":[{"name":"Œufs","qty":6,"unit":"","cat":"Produits laitiers"},{"name":"Champignons","qty":500,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r143","name":"crèpe party pour 4","servings":11,"ingredients":[{"name":"œufs","qty":9,"unit":"","cat":"Produits laitiers"},{"name":"farine (g)","qty":500,"unit":"","cat":"Épicerie"},{"name":"lait (cl)","qty":100,"unit":"","cat":"Produits laitiers"},{"name":"huile d'olive","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Bière (cl)","qty":15,"unit":"","cat":"Épicerie"},{"name":"Citron jaune","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"sucre en poudre","qty":50,"unit":"","cat":"Épicerie"},{"name":"chocolat","qty":100,"unit":"","cat":"Épicerie"},{"name":"Lardons fumés (g)","qty":50,"unit":"","cat":"Viandes & Poissons"},{"name":"Echalotes","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Tranches de saumon fumé","qty":4,"unit":"","cat":"Viandes & Poissons"}]},{"id":"r144","name":"one pot soupe minestrone (page 68)","servings":5,"ingredients":[{"name":"Viande haché (g)","qty":350,"unit":"","cat":"Viandes & Poissons"},{"name":"carottes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"haricots blanc bocal (g)","qty":400,"unit":"","cat":"Fruits & Légumes"},{"name":"bouillon de volaille","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Pesto","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r145","name":"one pot pasta au poulet (page 16)","servings":6,"ingredients":[{"name":"filets de poulet","qty":400,"unit":"","cat":"Viandes & Poissons"},{"name":"pates courtes (g)","qty":250,"unit":"","cat":"Épicerie"},{"name":"champignons de paris (g)","qty":300,"unit":"","cat":"Fruits & Légumes"},{"name":"bouillon de volaille","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"parmesan rapé (g)","qty":40,"unit":"","cat":"Produits laitiers"},{"name":"curry","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r146","name":"one pot pasta au poulet chèvre et courgettes (page 17)","servings":5,"ingredients":[{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Escalopes de poulet (g)","qty":400,"unit":"","cat":"Viandes & Poissons"},{"name":"pates courtes (g)","qty":250,"unit":"","cat":"Épicerie"},{"name":"courgettes (g)","qty":300,"unit":"","cat":"Fruits & Légumes"},{"name":"Crottin de chèvre cendré (nb)","qty":2,"unit":"","cat":"Produits laitiers"}]},{"id":"r147","name":"one pot curry de thon aux haricots blancs (page 71)","servings":5,"ingredients":[{"name":"carottes","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Lait de coco (cl)","qty":20,"unit":"","cat":"Épicerie"},{"name":"Curry","qty":1,"unit":"","cat":"Épicerie"},{"name":"haricots blanc bocal (g)","qty":390,"unit":"","cat":"Fruits & Légumes"},{"name":"Thon (185g égouttés)","qty":1,"unit":"","cat":"Viandes & Poissons"}]},{"id":"r148","name":"one pot crozets au bacon et comté (page 12)","servings":5,"ingredients":[{"name":"allumettes de bacon (g)","qty":150,"unit":"","cat":"Viandes & Poissons"},{"name":"Champignons de paris (g)","qty":200,"unit":"","cat":"Fruits & Légumes"},{"name":"crozets (g)","qty":250,"unit":"","cat":"Épicerie"},{"name":"crème fraîche (g)","qty":50,"unit":"","cat":"Produits laitiers"},{"name":"Comté rapé (g)","qty":100,"unit":"","cat":"Produits laitiers"}]},{"id":"r149","name":"Lapin aux olives et au citron (plat du soir compagnon page 56)","servings":6,"ingredients":[{"name":"Lapin","qty":1,"unit":"","cat":"Viandes & Poissons"},{"name":"Olives vertes (g)","qty":150,"unit":"","cat":"Fruits & Légumes"},{"name":"Citron jaune","qty":1.5,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons jaunes","qty":0.5,"unit":"","cat":"Fruits & Légumes"},{"name":"Riz","qty":200,"unit":"","cat":"Épicerie"},{"name":"Persil (botte)","qty":0.5,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r150","name":"Curry de pois chiche épicés à la tomate (classeur noir)","servings":10,"ingredients":[{"name":"pois chiches en boite (g)","qty":400,"unit":"","cat":"Fruits & Légumes"},{"name":"Tomates concassées (g)","qty":400,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons jaunes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Lait de coco (cl)","qty":20,"unit":"","cat":"Épicerie"},{"name":"Coriandre fraiche (botte)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Curry","qty":1,"unit":"","cat":"Épicerie"},{"name":"Cumin (càc)","qty":2,"unit":"","cat":"Épicerie"},{"name":"Curcuma","qty":1,"unit":"","cat":"Épicerie"},{"name":"Paprika (CaC)","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r151","name":"Travers de porc (classeur noir)","servings":5,"ingredients":[{"name":"Travers de porc (g)","qty":1300,"unit":"","cat":"Viandes & Poissons"},{"name":"Sauce soja","qty":1,"unit":"","cat":"Épicerie"},{"name":"Gingembre","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Miel","qty":1,"unit":"","cat":"Épicerie"},{"name":"Graines de sésame","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r152","name":"One pot DAHL au potiron (one pot p. 52)","servings":5,"ingredients":[{"name":"Oignons jaunes","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Curcuma","qty":1,"unit":"","cat":"Épicerie"},{"name":"Potimarron","qty":1,"unit":"","cat":"Épicerie"},{"name":"Lentilles corail (g)","qty":150,"unit":"","cat":"Fruits & Légumes"},{"name":"Lait de coco (cl)","qty":25,"unit":"","cat":"Épicerie"}]},{"id":"r153","name":"Omelette norvégienne Immobilus (recette harry potter)","servings":6,"ingredients":[{"name":"Génoise","qty":350,"unit":"","cat":"Épicerie"},{"name":"confiture framboise","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"creme glacée vanille","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Framboises fraîches (g)","qty":180,"unit":"","cat":"Fruits & Légumes"},{"name":"Œufs","qty":4,"unit":"","cat":"Produits laitiers"},{"name":"sucre crystal","qty":225,"unit":"","cat":"Épicerie"}]},{"id":"r154","name":"Poulet au lait de coco et au curry (livre recettes faciles p42)","servings":5,"ingredients":[{"name":"Filets de poulet","qty":4,"unit":"","cat":"Viandes & Poissons"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Lait de coco (cl)","qty":20,"unit":"","cat":"Épicerie"},{"name":"Curry","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r155","name":"Papilottes de saumon aux asperges sauce hollandaise (livre recettes faciles p88)","servings":5,"ingredients":[{"name":"Pavés de saumon","qty":4,"unit":"","cat":"Viandes & Poissons"},{"name":"Botte d'asperges vertes","qty":20,"unit":"","cat":"Fruits & Légumes"},{"name":"beurre (g)","qty":150,"unit":"","cat":"Produits laitiers"},{"name":"Citron jaune","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Œufs","qty":4,"unit":"","cat":"Produits laitiers"}]},{"id":"r156","name":"Nouilles sautées aux crevettes (livre recettes faciles p104)","servings":6,"ingredients":[{"name":"Nouilles chinoises natures (g)","qty":300,"unit":"","cat":"Épicerie"},{"name":"Crevettes décortiquées (nb)","qty":20,"unit":"","cat":"Viandes & Poissons"},{"name":"Carottes","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Courgettes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Ail (gousse)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"huile de sésame (cl)","qty":4,"unit":"","cat":"Épicerie"}]},{"id":"r157","name":"Curry de crevettes (livre recettes faciles p106)","servings":7,"ingredients":[{"name":"Crevettes décortiquées (g)","qty":750,"unit":"","cat":"Viandes & Poissons"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Ail (gousse)","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Curry","qty":1,"unit":"","cat":"Épicerie"},{"name":"Citron vert","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Gingembre","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Lait de coco (cl)","qty":20,"unit":"","cat":"Épicerie"}]},{"id":"r158","name":"Tarte rustique au pesto tomates (mes plats presque veggies p156)","servings":5,"ingredients":[{"name":"Pesto","qty":1,"unit":"","cat":"Épicerie"},{"name":"Petites tomates (250g)","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"farine (g)","qty":250,"unit":"","cat":"Épicerie"},{"name":"Œufs","qty":2,"unit":"","cat":"Produits laitiers"},{"name":"Beurre salé (g)","qty":125,"unit":"","cat":"Produits laitiers"}]},{"id":"r159","name":"boulettes de colin et sauce tartare (livre recettes faciles p94)","servings":9,"ingredients":[{"name":"Colin (g)","qty":500,"unit":"","cat":"Viandes & Poissons"},{"name":"Œufs","qty":3,"unit":"","cat":"Produits laitiers"},{"name":"Citron jaune","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Huile de tournesol","qty":1,"unit":"","cat":"Épicerie"},{"name":"Estragon","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"câpres (g)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Cornichons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons nouveaux","qty":1,"unit":"","cat":"Viandes & Poissons"},{"name":"farine (g)","qty":20,"unit":"","cat":"Épicerie"}]},{"id":"r160","name":"Risotto aux tomates confites et au chorizo (livre recettes faciles p54)","servings":7,"ingredients":[{"name":"riz arborio (g)","qty":300,"unit":"","cat":"Épicerie"},{"name":"Tomates confites (nb)","qty":20,"unit":"","cat":"Fruits & Légumes"},{"name":"chorizo en dés","qty":150,"unit":"","cat":"Viandes & Poissons"},{"name":"Echalotes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Vin blanc (cl)","qty":20,"unit":"","cat":"Épicerie"},{"name":"Bouillon de volaille","qty":80,"unit":"","cat":"Fruits & Légumes"},{"name":"Parmesan rapé (g)","qty":30,"unit":"","cat":"Produits laitiers"}]},{"id":"r161","name":"Blanquette de veau (livre recettes faciles p68)","servings":10,"ingredients":[{"name":"Quasi de veau (g)","qty":800,"unit":"","cat":"Viandes & Poissons"},{"name":"carottes","qty":3,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"beurre (g)","qty":20,"unit":"","cat":"Produits laitiers"},{"name":"farine (g)","qty":20,"unit":"","cat":"Épicerie"},{"name":"Bouillon de volaille","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"bouquet garni","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Clous de girofle","qty":2,"unit":"","cat":"Épicerie"},{"name":"Champignons de paris (g)","qty":250,"unit":"","cat":"Fruits & Légumes"},{"name":"crème fraîche épaisse (g)","qty":100,"unit":"","cat":"Produits laitiers"}]},{"id":"r162","name":"Brochettes de poulet sauce cacahuète (classeur noir)","servings":11,"ingredients":[{"name":"Filets de poulet","qty":400,"unit":"","cat":"Viandes & Poissons"},{"name":"sauce soja sucrée","qty":1,"unit":"","cat":"Épicerie"},{"name":"ail (gousse)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Lait de coco (cl)","qty":15,"unit":"","cat":"Épicerie"},{"name":"Beurre de cacahuète","qty":6,"unit":"","cat":"Produits laitiers"},{"name":"Curry","qty":1,"unit":"","cat":"Épicerie"},{"name":"Cumin (càc)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Curcuma","qty":1,"unit":"","cat":"Épicerie"},{"name":"Miel","qty":1,"unit":"","cat":"Épicerie"},{"name":"Citronnelle","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Gingembre","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r163","name":"Poulet à la crème et aux champignons (livre recettes faciles p46)","servings":6,"ingredients":[{"name":"Filets de poulet","qty":400,"unit":"","cat":"Viandes & Poissons"},{"name":"Champignons de paris (g)","qty":300,"unit":"","cat":"Fruits & Légumes"},{"name":"beurre (g)","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"Moutarde (cuillières)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Estragon","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Crème liquide entière (cl)","qty":20,"unit":"","cat":"Produits laitiers"}]},{"id":"r164","name":"Riz et poivrons à la poele","servings":2,"ingredients":[{"name":"Poivrons","qty":3,"unit":"","cat":"Fruits & Légumes"},{"name":"Riz","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r165","name":"Poulet au chou rouge et à la citronelle (les plats du soir page 50)","servings":8,"ingredients":[{"name":"Cuisses de poulet (g)","qty":4,"unit":"","cat":"Viandes & Poissons"},{"name":"chou rouge","qty":0.5,"unit":"","cat":"Fruits & Légumes"},{"name":"Citronnelle","qty":3,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons nouveaux","qty":2,"unit":"","cat":"Viandes & Poissons"},{"name":"Vinaigre de vin (cl)","qty":4,"unit":"","cat":"Épicerie"},{"name":"Gingembre","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"sucre en poudre","qty":1,"unit":"","cat":"Épicerie"},{"name":"Estragon","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r166","name":"Crumble de chorizo et légumes d'été (mes plats presque veggies p58)","servings":9,"ingredients":[{"name":"Courgettes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Poivrons","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Chorizo en rondelles","qty":100,"unit":"","cat":"Viandes & Poissons"},{"name":"Sauce tomate","qty":40,"unit":"","cat":"Fruits & Légumes"},{"name":"farine (g)","qty":200,"unit":"","cat":"Épicerie"},{"name":"beurre (g)","qty":100,"unit":"","cat":"Produits laitiers"},{"name":"Parmesan rapé (g)","qty":60,"unit":"","cat":"Produits laitiers"}]},{"id":"r167","name":"salade de perles, saumon et crevettes (recettes de saison, p86)","servings":9,"ingredients":[{"name":"Perles de pates (g)","qty":250,"unit":"","cat":"Épicerie"},{"name":"Tranches de saumon fumé","qty":100,"unit":"","cat":"Viandes & Poissons"},{"name":"Crevettes décortiquées (g)","qty":50,"unit":"","cat":"Viandes & Poissons"},{"name":"Echalotes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Petites tomates (250g)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"concombre (nb)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Echalotes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Ciboulette fraîche","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Citron jaune","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r168","name":"taboulé express (les meilleures recettes veggies p57)","servings":8,"ingredients":[{"name":"semoule (g)","qty":100,"unit":"","cat":"Épicerie"},{"name":"Bouillon de légumes","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Poivrons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons nouveaux","qty":2,"unit":"","cat":"Viandes & Poissons"},{"name":"concombre (nb)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Pesto","qty":1,"unit":"","cat":"Épicerie"},{"name":"féta (g)","qty":50,"unit":"","cat":"Produits laitiers"},{"name":"pignons de pin (g)","qty":50,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r169","name":"salade de pates, tomates et feta / mozza (Mes recettes de saison p 116)","servings":7,"ingredients":[{"name":"Fusillis (g)","qty":250,"unit":"","cat":"Épicerie"},{"name":"Tomates","qty":3,"unit":"","cat":"Fruits & Légumes"},{"name":"féta (g)","qty":100,"unit":"","cat":"Produits laitiers"},{"name":"Oignons rouges","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Billes de mozza","qty":1,"unit":"","cat":"Produits laitiers"},{"name":"roquette","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Pesto","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r170","name":"Nouilles au bœuf facon asiatique (Mes recettes de saison p98)","servings":11,"ingredients":[{"name":"Nouilles chinoises natures (g)","qty":250,"unit":"","cat":"Épicerie"},{"name":"Escalopes de bœuf (g)","qty":400,"unit":"","cat":"Viandes & Poissons"},{"name":"Echalotes","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"carottes","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Champignons de paris (g)","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Poivrons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"sauce soja sucrée","qty":1,"unit":"","cat":"Épicerie"},{"name":"Sauce nuoc-mam","qty":1,"unit":"","cat":"Épicerie"},{"name":"Vinaigre de riz","qty":1,"unit":"","cat":"Épicerie"},{"name":"Coriandre (poudre, càc)","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r171","name":"Poulet croustillant caramel et nouilles de riz (Plats du soir AF p.178)","servings":11,"ingredients":[{"name":"Cuisses de poulet (g)","qty":4,"unit":"","cat":"Viandes & Poissons"},{"name":"Poivrons","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Nouilles de riz (g)","qty":200,"unit":"","cat":"Épicerie"},{"name":"Fécule de maïs","qty":50,"unit":"","cat":"Épicerie"},{"name":"Ciboulette fraîche","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Huile de tournesol","qty":1,"unit":"","cat":"Épicerie"},{"name":"Sauce soja","qty":1,"unit":"","cat":"Épicerie"},{"name":"Sauce nuoc-mam","qty":1,"unit":"","cat":"Épicerie"},{"name":"ail (gousse)","qty":3,"unit":"","cat":"Fruits & Légumes"},{"name":"Gingembre","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"sucre (g)","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r172","name":"Tacos de poivrons et poulets grillés sauce avocat (Plats du soir AF p.222)","servings":12,"ingredients":[{"name":"Tortilla","qty":8,"unit":"","cat":"Épicerie"},{"name":"Filets de poulet","qty":2,"unit":"","cat":"Viandes & Poissons"},{"name":"Poivrons","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons rouges","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"épices tandoori","qty":1,"unit":"","cat":"Épicerie"},{"name":"Epices mexicaines","qty":1,"unit":"","cat":"Épicerie"},{"name":"Maïs","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Haricots rouges en boite (g)","qty":200,"unit":"","cat":"Fruits & Légumes"},{"name":"Coriandre fraiche (botte)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Citron vert","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Avocats","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Fromage blanc (g)","qty":100,"unit":"","cat":"Produits laitiers"}]},{"id":"r173","name":"Frites","servings":1,"ingredients":[{"name":"Pommes de terre (g)","qty":1000,"unit":"","cat":"Épicerie"}]},{"id":"r174","name":"Salade Lyonnaise (Plats du soir AF p.74)","servings":6,"ingredients":[{"name":"Lardons fumés (g)","qty":150,"unit":"","cat":"Viandes & Poissons"},{"name":"Pommes de terre grenaille (g)","qty":800,"unit":"","cat":"Fruits & Légumes"},{"name":"Pain complet (tr)","qty":4,"unit":"","cat":"Épicerie"},{"name":"Œufs","qty":4,"unit":"","cat":"Produits laitiers"},{"name":"Salade (sachet)","qty":150,"unit":"","cat":"Fruits & Légumes"},{"name":"Origan séché","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r175","name":"Crevettes miel et noix de coco (AF la friteuse qui cuit p. 132)","servings":12,"ingredients":[{"name":"farine (g)","qty":75,"unit":"","cat":"Épicerie"},{"name":"Œufs","qty":2,"unit":"","cat":"Produits laitiers"},{"name":"Noix de coco rapé (g)","qty":115,"unit":"","cat":"Fruits & Légumes"},{"name":"Chapelure japonnaise (panko)","qty":75,"unit":"g","cat":"Épicerie"},{"name":"Crevettes crues décortiquées (g)","qty":600,"unit":"","cat":"Viandes & Poissons"},{"name":"Miel (g)","qty":120,"unit":"","cat":"Épicerie"},{"name":"jus de citron","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Sauce soja","qty":1,"unit":"","cat":"Épicerie"},{"name":"Gingembre","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"ail (gousse)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"5 épices","qty":1,"unit":"","cat":"Épicerie"},{"name":"Fécule de maïs (g)","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r176","name":"Mini cake au saumon et épinards (AF Plats du soir p.45)","servings":7,"ingredients":[{"name":"farine (g)","qty":150,"unit":"","cat":"Épicerie"},{"name":"levure chimique (g)","qty":4,"unit":"","cat":"Épicerie"},{"name":"Lait (cl)","qty":13,"unit":"","cat":"Produits laitiers"},{"name":"Œufs","qty":3,"unit":"","cat":"Produits laitiers"},{"name":"Tranches de saumon fumé","qty":3,"unit":"","cat":"Viandes & Poissons"},{"name":"Pousses d'épinard (g)","qty":150,"unit":"","cat":"Fruits & Légumes"},{"name":"mozzarella rapée (g)","qty":60,"unit":"","cat":"Produits laitiers"}]},{"id":"r177","name":"Pommes de terre Hasselback (AF Plats du soir p.82)","servings":2,"ingredients":[{"name":"Pommes de terre moyennes à chair ferme (g)","qty":8,"unit":"","cat":"Épicerie"},{"name":"beurre (g)","qty":80,"unit":"","cat":"Produits laitiers"}]},{"id":"r178","name":"Lieu sel et poivre (AF 500 recettes p.340)","servings":5,"ingredients":[{"name":"Filets de lieu (g)","qty":700,"unit":"","cat":"Viandes & Poissons"},{"name":"ail (gousse)","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Gingembre","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Sauce nuoc-mam","qty":1,"unit":"","cat":"Épicerie"},{"name":"Fécule de maïs (g)","qty":1,"unit":"","cat":"Épicerie"}]},{"id":"r179","name":"yaki onigiri (AF la friteuse qui cuit p.154)","servings":6,"ingredients":[{"name":"Riz à sushi (g)","qty":360,"unit":"","cat":"Épicerie"},{"name":"Thon (185g égouttés)","qty":1,"unit":"","cat":"Viandes & Poissons"},{"name":"Maïs","qty":50,"unit":"","cat":"Fruits & Légumes"},{"name":"Oignons nouveaux","qty":1,"unit":"","cat":"Viandes & Poissons"},{"name":"Sauce teriyaki","qty":1,"unit":"","cat":"Épicerie"},{"name":"Algues nori (feuilles)","qty":2,"unit":"","cat":"Épicerie"}]},{"id":"r180","name":"rostis au saumon fumé (AF la friteuse qui cuit p.152)","servings":7,"ingredients":[{"name":"câpres (g)","qty":65,"unit":"","cat":"Fruits & Légumes"},{"name":"Rostis (nb)","qty":8,"unit":"","cat":"Épicerie"},{"name":"Fromage frais (g)","qty":80,"unit":"","cat":"Produits laitiers"},{"name":"Tranches de saumon fumé","qty":100,"unit":"","cat":"Viandes & Poissons"},{"name":"Betteraves cuites (g)","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"Avocats","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Aneth","qty":1,"unit":"","cat":"Fruits & Légumes"}]},{"id":"r181","name":"Bowl de légumes et brochettes de poulet yakitori (plats du soir p.177)","servings":9,"ingredients":[{"name":"Riz","qty":250,"unit":"","cat":"Épicerie"},{"name":"Edamames surgelées (ou fèves) (g)","qty":250,"unit":"","cat":"Épicerie"},{"name":"Filets de poulet","qty":4,"unit":"","cat":"Viandes & Poissons"},{"name":"Champignons de paris (g)","qty":250,"unit":"","cat":"Fruits & Légumes"},{"name":"Cébette (nb)","qty":4,"unit":"","cat":"Fruits & Légumes"},{"name":"Sauce yakitori (cl)","qty":10,"unit":"","cat":"Épicerie"},{"name":"radis","qty":12,"unit":"","cat":"Fruits & Légumes"},{"name":"Graines de sésame","qty":1,"unit":"","cat":"Épicerie"},{"name":"huile de sésame (cl)","qty":10,"unit":"","cat":"Épicerie"}]},{"id":"r183","name":"Nouilles sautées au poulet (AF recettes asiatiques p.128)","servings":14,"ingredients":[{"name":"nouilles aux œufs (g)","qty":250,"unit":"","cat":"Produits laitiers"},{"name":"Filets de poulet","qty":3,"unit":"","cat":"Viandes & Poissons"},{"name":"carottes rapées (g)","qty":100,"unit":"","cat":"Fruits & Légumes"},{"name":"Chou blanc (g)","qty":200,"unit":"","cat":"Fruits & Légumes"},{"name":"Poivrons","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Lait de coco (cl)","qty":20,"unit":"","cat":"Épicerie"},{"name":"Sauce soja","qty":1,"unit":"","cat":"Épicerie"},{"name":"huile de sésame (cl)","qty":1,"unit":"","cat":"Épicerie"},{"name":"ail (gousse)","qty":2,"unit":"","cat":"Fruits & Légumes"},{"name":"sauce soja sucrée","qty":1,"unit":"","cat":"Épicerie"},{"name":"Gingembre","qty":1,"unit":"","cat":"Fruits & Légumes"},{"name":"Cébette (nb)","qty":4,"unit":"","cat":"Fruits & Légumes"},{"name":"Coriandre fraiche (botte)","qty":1,"unit":"","cat":"Épicerie"},{"name":"Ail frit (g)","qty":1,"unit":"","cat":"Fruits & Légumes"}]}];
+const seed = () => ({
+  recipes: SEED_RECIPES,
+  plan: Object.fromEntries(DAYS.map(d=>[d,{midi:null,soir:null}])),
+  extras: [],
+  extraMeals: [],
+  checked: {}
+});
+
+let state, dirty = false, syncing = false, lastSyncedAt = null, sb = null;
+let settings = { url:"", key:"", code:"" };
+try { settings = Object.assign(settings, JSON.parse(localStorage.getItem("courses-sync-settings")||"{}")); } catch(e){}
+
+try {
+  const raw = localStorage.getItem(LS);
+  state = raw ? JSON.parse(raw) : seed();
+} catch(e){ state = seed(); }
+state.checked = state.checked || {};
+state.extras = state.extras || [];
+state.extraMeals = state.extraMeals || [];
+state.recipes.sort((a,b)=>a.name.localeCompare(b.name,"fr"));
+
+function saveLocal(){ try{ localStorage.setItem(LS, JSON.stringify(state)); }catch(e){} }
+function saveSettings(){ try{ localStorage.setItem("courses-sync-settings", JSON.stringify(settings)); }catch(e){} }
+
+function norm(s){ return s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\s+/g," ").trim(); }
+function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;"); }
+const uid = () => "r"+Date.now()+"-"+Math.floor(Math.random()*1e5);
+
+/* ---------- Synchronisation Supabase ---------- */
+function loadSupabase(cb){
+  if (window.supabase) return cb(true);
+  const s = document.createElement("script");
+  s.src = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js";
+  s.onload = () => cb(true);
+  s.onerror = () => cb(false);
+  document.head.appendChild(s);
+}
+
+async function push(){
+  if (!sb || !settings.code) return;
+  syncing = true; renderSub();
+  try {
+    await sb.from("courses_state").upsert({ code: settings.code, data: state, updated_at: new Date().toISOString() });
+    lastSyncedAt = new Date().toISOString();
+    dirty = false;
+  } catch(e){ console.warn(e); }
+  syncing = false; renderSub();
+}
+
+async function pull(){
+  if (!sb || !settings.code) return;
+  syncing = true; renderSub();
+  try {
+    const { data, error } = await sb.from("courses_state").select("data,updated_at").eq("code",settings.code).maybeSingle();
+    if (!error && data && data.updated_at && data.updated_at > (lastSyncedAt||"")) {
+      state = data.data;
+      state.checked = state.checked || {};
+      state.extras = state.extras || [];
+state.extraMeals = state.extraMeals || [];
+      saveLocal();
+      lastSyncedAt = data.updated_at;
+      dirty = false;
+      render();
+    }
+  } catch(e){ console.warn(e); }
+  syncing = false; renderSub();
+}
+
+async function syncNow(){ await pull(); if (dirty) await push(); }
+
+function onChanged(){
+  saveLocal();
+  dirty = true;
+  renderSub();
+  clearTimeout(onChanged._t);
+  onChanged._t = setTimeout(push, 1500);
+}
+
+function initSync(){
+  renderSub();
+  if (!settings.url || !settings.key || !settings.code) return;
+  loadSupabase(ok => {
+    if (!ok) { window.__sbError = true; renderSub(); return; }
+    sb = window.supabase.createClient(settings.url, settings.key);
+    syncNow();
+    setInterval(syncNow, 30000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) syncNow(); });
+  });
+}
+
+/* ---------- Liste de courses agrégée ---------- */
+function shoppingList(){
+  const acc = {};
+  const addRecipe = rid => {
+    const recipe = rid && state.recipes.find(r=>r.id===rid);
+    if (!recipe) return;
+    recipe.ingredients.forEach(ing => {
+      const k = norm(ing.name);
+      if (!k) return;
+      if (!acc[k]) acc[k] = { name:ing.name, cat:ing.cat, units:{}, recipes:[] };
+      const u = (ing.unit||"").trim();
+      acc[k].units[u] = (acc[k].units[u]||0) + (Number(ing.qty)||0);
+      if (!acc[k].recipes.includes(recipe.name)) acc[k].recipes.push(recipe.name);
+    });
+  };
+  DAYS.forEach(day => SLOTS.forEach(slot => {
+    addRecipe(state.plan[day] && state.plan[day][slot.k]);
+  }));
+  state.extraMeals.forEach(m => addRecipe(m.rid));
+  state.extras.forEach(x => {
+    const k = norm(x.name);
+    if (!k) return;
+    if (!acc[k]) acc[k] = { name:x.name, cat:x.cat||"Épicerie", units:{}, recipes:[] };
+    const u = (x.unit||"").trim();
+    acc[k].units[u] = (acc[k].units[u]||0) + (Number(x.qty)||0);
+    if (!acc[k].recipes.includes("🧺 autre")) acc[k].recipes.push("🧺 autre");
+  });
+  const list = {};
+  CATS.forEach(c => list[c]=[]);
+  Object.values(acc).forEach(v => {
+    v.qtyLabel = Object.entries(v.units).map(([u,q])=>`${q} ${u}`.trim()).join(" + ");
+    list[v.cat].push(v);
+  });
+  return list;
+}
+
+/* ---------- Rendu ---------- */
+let tab = "planning";
+const $ = id => document.getElementById(id);
+
+function renderSub(){
+  const n = DAYS.reduce((n,d)=>n+SLOTS.filter(s=>state.plan[d]&&state.plan[d][s.k]).length,0);
+  const items = Object.values(shoppingList()).flat();
+  let dot = '<span class="sync-dot" style="background:#94a3b8"></span>local';
+  if (!settings.url || !settings.key || !settings.code) dot = '<span class="sync-dot" style="background:#f59e0b"></span>non configuré';
+  else if (window.__sbError) dot = '<span class="sync-dot" style="background:#dc2626"></span>hors ligne';
+  else if (syncing) dot = '<span class="sync-dot" style="background:#3b82f6"></span>synchro…';
+  else if (dirty) dot = '<span class="sync-dot" style="background:#f59e0b"></span>en attente';
+  else if (lastSyncedAt) dot = '<span class="sync-dot" style="background:#22c55e"></span>synchronisé';
+  else dot = '<span class="sync-dot" style="background:#22c55e"></span>prêt';
+  $("sub").innerHTML = `${n} repas · ${items.length} articles · ${dot}`;
+}
+
+function render(){
+  renderSub();
+  document.querySelectorAll(".tabs button").forEach(b=>b.classList.toggle("active", b.dataset.tab===tab));
+  $("tab-planning").classList.toggle("hidden", tab!=="planning");
+  $("tab-recipes").classList.toggle("hidden", tab!=="recipes");
+  if (tab==="planning") renderPlanning(); else renderRecipes();
+}
+
+function renderRecipes(){
+  const rawQ = $("rec-search") ? $("rec-search").value : "";
+  const q = norm(rawQ);
+  const shown = state.recipes.filter(r =>
+    !q || norm(r.name).includes(q) || r.ingredients.some(i=>norm(i.name).includes(q)));
+  $("tab-recipes").innerHTML =
+    `<div class="row" style="justify-content:space-between;margin-bottom:8px">
+       <input id="rec-search" placeholder="🔍 Rechercher une recette ou un ingrédient…" style="flex:1;min-width:220px" value="${esc(rawQ)}">
+       <button id="photo-btn">📷 Photo</button>
+       <button id="imp-btn">⬆️ Importer (Excel)</button>
+     </div>
+     <p class="note" style="margin-top:0">${shown.length} recette(s) affichée(s) sur ${state.recipes.length}</p>
+     <div class="rec-grid">` +
+    shown.map(r=>`<div class="card">
+      <div class="rec-head flex-between">
+        <input class="rec-name" data-id="${r.id}" value="${esc(r.name)}" style="flex:1;font-weight:600">
+        <button class="del rec-del" data-id="${r.id}">✕</button>
+      </div>
+      <div class="row note" style="margin:4px 0 8px">Pour
+        <input type="number" min="1" class="rec-serv" data-id="${r.id}" value="${r.servings}" style="width:60px">
+        personne(s)
+      </div>
+      <ul>${r.ingredients.map((ing,i)=>`<li class="ing">
+        <span class="badge">${esc(ing.cat)}</span><span class="name">${esc(ing.name)}</span>
+        <span style="color:#64748b">${ing.qty} ${esc(ing.unit)}</span>
+        <button class="del ing-del" data-id="${r.id}" data-i="${i}">✕</button></li>`).join("")}
+        ${r.ingredients.length===0?'<li class="note" style="font-style:italic">Aucun ingrédient</li>':""}
+      </ul>
+      <button class="add-ing" data-id="${r.id}">+ Ingrédient</button>
+    </div>`).join("") +
+    `<div class="card" style="border-style:dashed;text-align:center">
+       <input id="new-name" placeholder="Nom de la nouvelle recette" style="width:90%;margin-bottom:6px">
+       <div class="row note" style="justify-content:center">Pour
+         <input id="new-serv" type="number" min="1" value="2" style="width:60px"> pers.</div>
+       <button class="primary" id="new-rec" style="margin-top:6px">Créer la recette</button>
+     </div></div>`;
+  const search = $("rec-search");
+  search.oninput = () => {
+    const pos = search.selectionStart;
+    renderRecipes();
+    const ns = $("rec-search");
+    ns.focus();
+    try { ns.setSelectionRange(pos, pos); } catch(e){}
+  };
+  bindRecipes();
+}
+
+function bindRecipes(){
+  document.querySelectorAll(".rec-name").forEach(el=>{
+    el.onchange = () => { const r = state.recipes.find(x=>x.id===el.dataset.id); r.name = el.value; onChanged(); render(); };
+  });
+  document.querySelectorAll(".rec-serv").forEach(el=>{
+    el.onchange = () => { const r = state.recipes.find(x=>x.id===el.dataset.id); r.servings = Math.max(1, Number(el.value)||1); onChanged(); };
+  });
+  document.querySelectorAll(".rec-del").forEach(el=>{
+    el.onclick = () => {
+      if (!confirm("Supprimer cette recette ?")) return;
+      const id = el.dataset.id;
+      state.recipes = state.recipes.filter(r=>r.id!==id);
+      DAYS.forEach(d=>SLOTS.forEach(s=>{ if(state.plan[d]&&state.plan[d][s.k]===id) state.plan[d][s.k]=null; }));
+      onChanged(); render();
+    };
+  });
+  document.querySelectorAll(".ing-del").forEach(el=>{
+    el.onclick = () => { const r = state.recipes.find(x=>x.id===el.dataset.id); r.ingredients.splice(Number(el.dataset.i),1); onChanged(); render(); };
+  });
+  document.querySelectorAll(".add-ing").forEach(el=>{
+    el.onclick = () => openIngredientDialog(el.dataset.id);
+  });
+  $("new-rec").onclick = () => {
+    const name = $("new-name").value.trim();
+    if (!name) return;
+    state.recipes.push({ id:uid(), name, servings:Math.max(1,Number($("new-serv").value)||2), ingredients:[] });
+    state.recipes.sort((a,b)=>a.name.localeCompare(b.name,"fr"));
+    onChanged(); render();
+  };
+  $("imp-btn").onclick = openImportDialog;
+  $("photo-btn").onclick = openPhotoDialog;
+}
+
+function renderPlanning(){
+  const nameOf = id => { const r = state.recipes.find(x=>x.id===id); return r ? r.name : ""; };
+  const mealInput = (d, s) => {
+    const v = nameOf((state.plan[d]&&state.plan[d][s.k])||"");
+    return `<div class="slot-wrap"><div class="slot-label">${s.l}</div>
+      <input style="width:100%" class="meal-input" placeholder="Rechercher…" data-day="${d}" data-slot="${s.k}" value="${esc(v)}">
+      <div class="sugg"></div></div>`;
+  };
+  $("tab-planning").innerHTML =
+    `<div class="row" style="justify-content:flex-end;margin-bottom:8px">
+       <button id="dup-week">Dupliquer le jeudi sur la semaine</button>
+       <button id="clear-week" class="danger">Vider la semaine</button>
+     </div>` +
+    DAYS.map(d=>`<div class="card"><div class="day">
+      <label>${d}</label>
+      ${SLOTS.map(s=>mealInput(d,s)).join("")}
+    </div></div>`).join("") +
+    `<div class="card">
+       <div class="flex-between"><b>🍽️ Autres repas</b>
+         <button id="add-em" class="primary">+ Repas</button></div>
+       <p class="note" style="margin:4px 0 8px">Repas supplémentaires (goûter, apéro, déjeuner exceptionnel…) : leurs ingrédients sont ajoutés à la liste de courses.</p>
+       ${state.extraMeals.map((m,i)=>`<div class="em-row">
+         <select class="em-day" data-i="${i}">${DAYS.map(d=>`<option ${d===m.day?"selected":""}>${d}</option>`).join("")}</select>
+         <input class="em-label" data-i="${i}" placeholder="Nom (goûter…)" value="${esc(m.label||"")}">
+         <div class="slot-wrap">
+           <input style="width:100%" class="meal-input em-recipe" placeholder="Rechercher une recette…" data-em="${i}" value="${esc(nameOf(m.rid))}">
+           <div class="sugg"></div>
+         </div>
+         <button class="del em-del" data-i="${i}" style="padding:4px 8px">✕</button>
+       </div>`).join("")}
+       ${state.extraMeals.length===0?'<p class="note" style="font-style:italic">Aucun repas supplémentaire.</p>':""}
+     </div>
+     <div class="card">
+       <div class="flex-between"><b>🧺 Autres courses (hors repas)</b>
+         <button id="add-extra" class="primary">+ Article</button></div>
+       <ul>${state.extras.map((x,i)=>`<li class="ing">
+         <span class="badge">${esc(x.cat||"Épicerie")}</span><span class="name">${esc(x.name)}</span>
+         <span style="color:#64748b">${x.qty} ${esc(x.unit||"")}</span>
+         <button class="del extra-del" data-i="${i}">✕</button></li>`).join("")}
+         ${state.extras.length===0?'<li class="note" style="font-style:italic">Aucun article hors repas. Ils seront ajoutés à la liste de courses.</li>':""}
+       </ul>
+     </div>`;
+  $("tab-planning").querySelectorAll(".meal-input").forEach(inp=>{
+    attachRecipeSearch(inp, r => {
+      if (inp.dataset.em !== undefined) {
+        state.extraMeals[Number(inp.dataset.em)].rid = r ? r.id : null;
+      } else {
+        if (!state.plan[inp.dataset.day]) state.plan[inp.dataset.day] = {};
+        state.plan[inp.dataset.day][inp.dataset.slot] = r ? r.id : null;
+      }
+      inp.value = r ? r.name : "";
+      onChanged(); renderSub();
+    });
+  });
+  $("tab-planning").querySelectorAll(".em-day").forEach(sel=>{
+    sel.onchange = () => { state.extraMeals[Number(sel.dataset.i)].day = sel.value; onChanged(); };
+  });
+  $("tab-planning").querySelectorAll(".em-label").forEach(inp=>{
+    inp.onchange = () => { state.extraMeals[Number(inp.dataset.i)].label = inp.value; onChanged(); };
+  });
+  $("dup-week").onclick = () => {
+    const src = state.plan[DAYS[0]]||{midi:null,soir:null};
+    DAYS.forEach(d=>state.plan[d]={midi:src.midi,soir:src.soir});
+    onChanged(); render();
+  };
+  $("clear-week").onclick = () => {
+    state.plan = Object.fromEntries(DAYS.map(d=>[d,{midi:null,soir:null}]));
+    state.extraMeals.forEach(m => { m.rid = null; });
+    onChanged(); render();
+  };
+  $("add-em").onclick = () => { state.extraMeals.push({ id:uid(), day:DAYS[0], label:"", rid:null }); onChanged(); render(); };
+  document.querySelectorAll(".em-del").forEach(el=>{
+    el.onclick = () => { state.extraMeals.splice(Number(el.dataset.i),1); onChanged(); render(); };
+  });
+  $("add-extra").onclick = () => openExtraDialog();
+  document.querySelectorAll(".extra-del").forEach(el=>{
+    el.onclick = () => { state.extras.splice(Number(el.dataset.i),1); onChanged(); render(); };
+  });
+}
+
+// Recherche de recette avec liste limitée à 8 suggestions (compatible mobile).
+function attachRecipeSearch(input, onPick){
+  const box = input.parentElement.querySelector(".sugg");
+  const hide = () => { setTimeout(()=>{ box.style.display = "none"; }, 150); };
+  const show = () => {
+    const q = norm(input.value);
+    const matches = state.recipes.filter(r => !q || norm(r.name).includes(q)).slice(0, 8);
+    const exact = matches.length===1 && norm(matches[0].name)===q;
+    let html = matches.map(r=>`<div class="pick" data-id="${r.id}">${esc(r.name)} <span class="note">(${r.servings} pers.)</span></div>`).join("");
+    if (!exact) html += `<div class="create" data-create="1">+ Créer « ${esc(input.value.trim())} »</div>`;
+    box.innerHTML = html || `<div class="note" style="padding:8px 10px">Aucune recette</div>`;
+    box.style.display = "block";
+    box.querySelectorAll(".pick").forEach(el=>{
+      el.onmousedown = e => { e.preventDefault(); onPick(state.recipes.find(r=>r.id===el.dataset.id)); box.style.display="none"; };
+    });
+    const cr = box.querySelector(".create");
+    if (cr) cr.onmousedown = e => {
+      e.preventDefault();
+      const name = input.value.trim();
+      if (!name) return;
+      const r = { id:uid(), name, servings:2, ingredients:[] };
+      state.recipes.push(r);
+      state.recipes.sort((a,b)=>a.name.localeCompare(b.name,"fr"));
+      onChanged();
+      onPick(r); box.style.display="none";
+    };
+  };
+  input.addEventListener("focus", show);
+  input.addEventListener("input", show);
+  input.addEventListener("blur", hide);
+}
+
+
+function openExtraDialog(){
+  const bg = modal(`<h3 style="margin-top:0">🧺 Ajouter un article hors repas</h3>
+    <div class="row" style="margin-bottom:8px"><input id="ex-name" placeholder="Nom (ex: café, essuie-tout…)" style="flex:1"></div>
+    <div class="row" style="margin-bottom:8px">
+      <input id="ex-qty" type="number" placeholder="Qté" style="width:80px" value="1">
+      <input id="ex-unit" placeholder="Unité (g, paquet…)" style="width:130px">
+      <select id="ex-cat">${CATS.map(c=>`<option>${c}</option>`).join("")}</select>
+    </div>
+    <div class="row" style="justify-content:flex-end">
+      <button class="ghost" id="ex-cancel">Annuler</button>
+      <button class="primary" id="ex-ok">Ajouter</button>
+    </div>`);
+  $("ex-name").focus();
+  $("ex-cancel").onclick = () => bg.remove();
+  $("ex-ok").onclick = () => {
+    const name = $("ex-name").value.trim();
+    if (!name) return;
+    state.extras.push({ name, qty:Number($("ex-qty").value)||1, unit:$("ex-unit").value.trim(), cat:$("ex-cat").value });
+    bg.remove(); onChanged(); render();
+  };
+}
+
+function modal(html){
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  bg.innerHTML = `<div class="modal">${html}</div>`;
+  bg.addEventListener("click", e=>{ if (e.target===bg) bg.remove(); });
+  document.body.appendChild(bg);
+  return bg;
+}
+
+function openIngredientDialog(rid){
+  const r = state.recipes.find(x=>x.id===rid);
+  const bg = modal(`<h3 style="margin-top:0">Ajouter un ingrédient à « ${esc(r.name)} »</h3>
+    <div class="row" style="margin-bottom:8px"><input id="in-name" placeholder="Nom" style="flex:1"></div>
+    <div class="row" style="margin-bottom:8px">
+      <input id="in-qty" type="number" placeholder="Qté" style="width:80px">
+      <input id="in-unit" placeholder="Unité (g, ml…)" style="width:130px">
+      <select id="in-cat">${CATS.map(c=>`<option>${c}</option>`).join("")}</select>
+    </div>
+    <div class="row" style="justify-content:flex-end">
+      <button class="ghost" id="in-cancel">Annuler</button>
+      <button class="primary" id="in-ok">Ajouter</button>
+    </div>`);
+  $("in-name").focus();
+  $("in-cancel").onclick = () => bg.remove();
+  $("in-ok").onclick = () => {
+    const name = $("in-name").value.trim();
+    if (!name) return;
+    r.ingredients.push({ name, qty:Number($("in-qty").value)||1, unit:$("in-unit").value.trim(), cat:$("in-cat").value });
+    bg.remove(); onChanged(); render();
+  };
+}
+
+const EXAMPLE = "# Curry de lentilles | 4\nLentilles corail | 300 | g | Épicerie\nLait de coco | 400 | ml | Épicerie\n\n# Omelette | 2\nŒufs | 6 |  | Produits laitiers";
+
+function openImportDialog(){
+  const bg = modal(`<h3 style="margin-top:0">⬆️ Importer des recettes</h3>
+    <p class="note">Collez ici vos données copiées depuis Excel. Chaque recette : une ligne <b># Nom | parts</b>,
+    puis une ligne par ingrédient <b>Nom | quantité | unité | rayon</b>. Tabulations et points-virgules acceptés.</p>
+    <pre class="sql">${esc(EXAMPLE)}</pre>
+    <textarea id="imp-text" rows="10" placeholder="Collez vos données Excel ici…"></textarea>
+    <div class="row" style="justify-content:flex-end;margin-top:10px">
+      <button class="ghost" id="imp-cancel">Annuler</button>
+      <button class="primary" id="imp-ok">Importer</button>
+    </div>`);
+  $("imp-cancel").onclick = () => bg.remove();
+  $("imp-ok").onclick = () => {
+    const { recipes, errors } = parseImport($("imp-text").value);
+    if (!recipes.length) { alert("Aucune recette détectée." + (errors.length ? "\n\n"+errors.slice(0,5).join("\n") : "")); return; }
+    if (errors.length && !confirm(errors.length+" ligne(s) ignorée(s). Importer quand même ?")) return;
+    recipes.forEach(inc => {
+      const ex = state.recipes.find(r=>norm(r.name)===norm(inc.name));
+      if (ex) inc.ingredients.forEach(i=>{ if(!ex.ingredients.some(m=>norm(m.name)===norm(i.name))) ex.ingredients.push(i); });
+      else state.recipes.push(inc);
+    });
+    state.recipes.sort((a,b)=>a.name.localeCompare(b.name,"fr"));
+    bg.remove(); onChanged(); render();
+  };
+}
+
+function parseImport(text){
+  const recipes=[], errors=[]; let cur=null;
+  const split = l => l.includes("\t") ? l.split("\t") : l.includes(";") ? l.split(";") : l.split("|").map(s=>s.trim());
+  text.split(/\r?\n/).forEach((raw,i)=>{
+    const line = raw.trim();
+    if (!line){ cur=null; return; }
+    if (line.startsWith("#") || /^(recette|recipe)\b/i.test(line)){
+      const body = line.replace(/^#/,"").replace(/^(recette|recipe)\s*[:\-]?\s*/i,"");
+      const p = split(body);
+      const name = (p[0]||"").trim();
+      if (!name){ errors.push("Ligne "+(i+1)+" : nom de recette manquant"); cur=null; return; }
+      cur = { id:uid(), name, servings:Math.max(1,Number((p[1]||"").trim())||2), ingredients:[] };
+      recipes.push(cur); return;
+    }
+    const p = split(line).map(s=>s.trim());
+    if (!cur){ errors.push("Ligne "+(i+1)+" ignorée : pas d'en-tête de recette au-dessus"); return; }
+    if (!p[0]){ errors.push("Ligne "+(i+1)+" : nom d'ingrédient manquant"); return; }
+    cur.ingredients.push({ name:p[0], qty:Number((p[1]||"").replace(",","."))||1, unit:p[2]||"", cat:p[3]||"Épicerie" });
+  });
+  return { recipes, errors };
+}
+
+/* ---------- Création de recette par photo ---------- */
+let mistralKey = "";
+try { mistralKey = JSON.parse(localStorage.getItem("courses-sync-settings")||"{}").mistralKey || ""; } catch(e){}
+
+function saveMistralKey(k){ mistralKey = k; try { const s = JSON.parse(localStorage.getItem("courses-sync-settings")||"{}"); s.mistralKey = k; localStorage.setItem("courses-sync-settings", JSON.stringify(s)); } catch(e){} }
+
+function openPhotoDialog(){
+  const bg = modal(`<h3 style="margin-top:0">📷 Recette depuis une photo</h3>
+    <div id="ph-step1">
+      <p class="note">Photographiez la page du livre (titre + liste des ingrédients bien visibles).
+      L'analyse utilise l'API Mistral : la photo est envoyée sur leurs serveurs.</p>
+      <div class="row" style="margin-bottom:8px">
+        <button class="primary" id="ph-cam" style="flex:1">📸 Prendre une photo</button>
+        <button id="ph-pick" style="flex:1">🖼️ Choisir un fichier</button>
+      </div>
+      <input type="file" id="ph-file-cam" accept="image/*" capture="environment" class="hidden">
+      <input type="file" id="ph-file-pick" accept="image/*" class="hidden">
+      <div id="ph-status" class="note" style="margin-top:8px"></div>
+    </div>
+    <div id="ph-step2" class="hidden"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:10px">
+      <button class="ghost" id="ph-cancel">Fermer</button>
+    </div>`);
+  $("ph-cancel").onclick = () => bg.remove();
+  $("ph-cam").onclick = () => $("ph-file-cam").click();
+  $("ph-pick").onclick = () => $("ph-file-pick").click();
+  const handleFile = f => {
+    if (!f) return;
+    if (!mistralKey) { askMistralKey(); return; }
+    $("ph-status").textContent = "Lecture de l'image…";
+    resizeImage(f, 1400, dataUrl => {
+      $("ph-status").textContent = "Analyse en cours (quelques secondes)…";
+      analyzeRecipe(dataUrl)
+        .then(recipe => showPhotoReview(bg, recipe))
+        .catch(err => { $("ph-status").textContent = "Erreur : " + err.message; });
+    });
+  };
+  $("ph-file-cam").onchange = e => handleFile(e.target.files[0]);
+  $("ph-file-pick").onchange = e => handleFile(e.target.files[0]);
+}
+
+function askMistralKey(){
+  const bg = modal(`<h3 style="margin-top:0">🔑 Clé API Mistral</h3>
+    <p class="note">Pour la détection automatique depuis une photo, créez une clé gratuite :</p>
+    <ol class="note"><li>Connectez-vous sur <b>console.mistral.ai</b></li>
+    <li>Menu <b>API Keys</b> → <b>Create new key</b></li>
+    <li>Copiez la clé ci-dessous (elle reste stockée uniquement dans ce navigateur) :</li></ol>
+    <input id="mk-input" placeholder="Collez votre clé API ici" style="width:100%">
+    <div class="row" style="justify-content:flex-end;margin-top:10px">
+      <button class="ghost" id="mk-cancel">Plus tard</button>
+      <button class="primary" id="mk-ok">Enregistrer</button>
+    </div>`);
+  $("mk-cancel").onclick = () => bg.remove();
+  $("mk-ok").onclick = () => {
+    const k = $("mk-input").value.trim();
+    if (!k) return;
+    saveMistralKey(k); bg.remove();
+  };
+}
+
+function resizeImage(file, maxSide, cb){
+  const img = new Image();
+  const reader = new FileReader();
+  reader.onload = () => { img.src = reader.result; };
+  img.onload = () => {
+    const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.width * scale);
+    c.height = Math.round(img.height * scale);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    cb(c.toDataURL("image/jpeg", 0.8));
+  };
+  reader.readAsDataURL(file);
+}
+
+async function analyzeRecipe(dataUrl){
+  const prompt = `Cette photo montre une page de livre de recettes. Extrais la recette et réponds UNIQUEMENT avec un JSON valide, sans aucun autre texte, au format exact :
+{"titre":"nom de la recette","personnes":4,"ingredients":[{"nom":"farine","quantite":250,"unite":"g","rayon":"Épicerie"}]}
+Règles : "personnes" est le nombre de personnes (2 si non précisé) ; "quantite" est un nombre (point décimal, 0.5 pour 1/2) ; "unite" est g, kg, cl, ml, l, c. à s., c. à c., gousse, botte, sachet, tranches ou chaîne vide ; "rayon" vaut exactement l'un de : "Fruits & Légumes", "Viandes & Poissons", "Produits laitiers", "Épicerie". Ignore les étapes de préparation.`;
+  const res = await fetch("https://api.mistral.ai/v1/chat/completions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "Authorization": "Bearer " + mistralKey },
+    body: JSON.stringify({
+      model: "pixtral-12b-2409",
+      messages: [{ role: "user", content: [
+        { type: "text", text: prompt },
+        { type: "image_url", image_url: dataUrl }
+      ]}],
+      temperature: 0.1
+    })
+  });
+  if (!res.ok) {
+    let msg = "appel API échoué (HTTP " + res.status + ")";
+    if (res.status === 401) msg = "clé API invalide";
+    if (res.status === 402) msg = "crédits insuffisants : le plan gratuit de Mistral n'inclut plus l'API. Activez la facturation (pay-as-you-go) et achetez des crédits sur console.mistral.ai → Facturation, puis réessayez.";
+    if (res.status === 429) msg = "quota atteint, réessayez plus tard";
+    throw new Error(msg);
+  }
+  const data = await res.json();
+  const text = data.choices[0].message.content.replace(/```json|```/g,"").trim();
+  const j = JSON.parse(text);
+  const catOk = c => CATS.includes(c) ? c : "Épicerie";
+  return {
+    name: String(j.titre || "Recette photo"),
+    servings: Math.max(1, Number(j.personnes) || 2),
+    ingredients: (j.ingredients||[]).map(i => ({
+      name: String(i.nom||"").trim(),
+      qty: Number(String(i.quantite).replace(",",".")) || 1,
+      unit: String(i.unite||"").trim(),
+      cat: catOk(i.rayon)
+    })).filter(i => i.name)
+  };
+}
+
+function showPhotoReview(bg, recipe){
+  bg.querySelector("#ph-step1").classList.add("hidden");
+  const st = bg.querySelector("#ph-step2");
+  st.classList.remove("hidden");
+  st.innerHTML = `<h3 style="margin-top:0">✅ Vérifiez avant l'ajout</h3>
+    <div class="row" style="margin-bottom:8px"><input id="pv-name" value="${esc(recipe.name)}" style="flex:1;font-weight:600"></div>
+    <div class="row note" style="margin-bottom:8px">Pour
+      <input id="pv-serv" type="number" min="1" value="${recipe.servings}" style="width:60px"> personne(s)</div>
+    <ul>${recipe.ingredients.map((ing,i)=>`<li class="ing pv-ing" data-i="${i}">
+      <input class="pv-name" value="${esc(ing.name)}" style="flex:1;min-width:110px">
+      <input class="pv-qty" type="number" step="0.5" value="${ing.qty}" style="width:64px">
+      <input class="pv-unit" value="${esc(ing.unit)}" placeholder="unité" style="width:70px">
+      <select class="pv-cat">${CATS.map(c=>`<option ${c===ing.cat?"selected":""}>${c}</option>`).join("")}</select>
+      <button class="del pv-del" data-i="${i}">✕</button></li>`).join("")}
+      ${recipe.ingredients.length===0?'<li class="note" style="font-style:italic">Aucun ingrédient détecté : ajoutez-les ensuite.</li>':""}
+    </ul>
+    <div class="row" style="justify-content:flex-end">
+      <button class="primary" id="pv-ok">Ajouter la recette</button>
+    </div>`;
+  st.querySelectorAll(".pv-del").forEach(el=>{
+    el.onclick = () => { recipe.ingredients.splice(Number(el.dataset.i),1); showPhotoReview(bg, recipe); };
+  });
+  $("pv-ok").onclick = () => {
+    const name = $("pv-name").value.trim() || recipe.name;
+    const servings = Math.max(1, Number($("pv-serv").value) || 2);
+    const ings = Array.from(st.querySelectorAll(".pv-ing")).map((li,i) => ({
+      name: li.querySelector(".pv-name").value.trim(),
+      qty: Number(li.querySelector(".pv-qty").value) || 1,
+      unit: li.querySelector(".pv-unit").value.trim(),
+      cat: li.querySelector(".pv-cat").value
+    })).filter(i => i.name);
+    state.recipes.push({ id: uid(), name, servings, ingredients: ings });
+    state.recipes.sort((a,b)=>a.name.localeCompare(b.name,"fr"));
+    onChanged(); bg.remove(); render();
+  };
+}
+
+/* ---------- Liste de courses (panneau) ---------- */
+$("btn-list").onclick = () => {
+  const list = shoppingList();
+  const items = Object.values(list).flat();
+  const total = items.length, done = items.filter(i=>state.checked[i.name]).length;
+  const bg = document.createElement("div");
+  bg.className = "modal-bg"; bg.style.justifyContent = "flex-end"; bg.style.padding = "0";
+  const d = document.createElement("div");
+  d.className = "drawer";
+  d.innerHTML = `<div class="flex-between"><h2 style="margin:0">🛒 Liste de courses</h2><button id="dl-close" class="ghost">✕</button></div>
+    ${total===0?'<p class="note" style="font-style:italic">Aucun repas prévu : ajoutez des recettes au planning.</p>':""}` +
+    CATS.map(c=>list[c].length?`<div class="cat-title">${c}</div><ul>`+list[c].map(it=>{
+      const ok = !!state.checked[it.name];
+      return `<li class="shop-item ${ok?"done":""}">
+        <input type="checkbox" data-n="${esc(it.name)}" ${ok?"checked":""}>
+        <div class="txt"><span class="qty">${esc(it.qtyLabel)}</span> ${esc(it.name)}
+        <div class="for">pour : ${esc(it.recipes.join(", "))}</div></div></li>`;
+    }).join("")+"</ul>":"").join("") +
+    (total?`<hr><p class="note">${done}/${total} articles cochés <button id="dl-clear" style="margin-left:8px">Tout décocher</button></p>`:"");
+  bg.appendChild(d);
+  bg.addEventListener("click", e=>{ if (e.target===bg) bg.remove(); });
+  document.body.appendChild(bg);
+  $("dl-close").onclick = () => bg.remove();
+  d.querySelectorAll("input[type=checkbox]").forEach(cb=>{
+    cb.onchange = () => { state.checked[cb.dataset.n] = cb.checked; onChanged(); };
+  });
+  const clr = $("dl-clear");
+  if (clr) clr.onclick = () => { state.checked = {}; onChanged(); bg.remove(); $("btn-list").click(); };
+};
+
+/* ---------- Panneau de synchronisation ---------- */
+const SQL = `create table if not exists courses_state (
+  code text primary key,
+  data jsonb not null,
+  updated_at timestamptz not null default now()
+);
+alter table courses_state enable row level security;
+create policy "acces par code" on courses_state
+  for all to anon using (true) with check (true);`;
+
+$("btn-sync").onclick = () => {
+  const bg = modal(`<h3 style="margin-top:0">⚙️ Synchronisation</h3>
+    <p class="note">Cette version sauvegarde vos données dans une base Supabase et les synchronise entre vos appareils.
+    Configuration (une seule fois) :</p>
+    <ol class="note"><li>Créez un compte gratuit sur <b>supabase.com</b> puis un projet.</li>
+    <li>Dans <b>SQL Editor</b>, exécutez ce script :</li></ol>
+    <pre class="sql">${esc(SQL)}</pre>
+    <p class="note">3. Dans <b>Project Settings → API</b>, copiez l'<b>URL</b> et la clé <b>anon public</b> ci-dessous,
+    puis choisissez un <b>code de foyer</b> (le même sur tous vos appareils) :</p>
+    <div class="row" style="margin-bottom:8px">
+      <input id="st-url" placeholder="https://xxxx.supabase.co" style="flex:1" value="${esc(settings.url)}">
+      <input id="st-key" placeholder="Clé anon public" style="flex:2" value="${esc(settings.key)}">
+      <input id="st-code" placeholder="Code foyer (ex: fuchs)" style="width:150px" value="${esc(settings.code)}">
+    </div>
+    <div class="row" style="justify-content:flex-end">
+      <button class="ghost" id="st-export">💾 Sauvegarde fichier</button>
+      <button class="ghost" id="st-import">📂 Restaurer fichier</button>
+      <button class="primary" id="st-ok">Enregistrer &amp; synchroniser</button>
+    </div>
+    <input type="file" id="st-file" accept=".json" class="hidden">`);
+  $("st-ok").onclick = () => {
+    settings = { url:$("st-url").value.trim(), key:$("st-key").value.trim(), code:$("st-code").value.trim().toLowerCase() };
+    saveSettings(); bg.remove(); sb = null; window.__sbError = false; lastSyncedAt = null; initSync();
+  };
+  $("st-export").onclick = () => {
+    const blob = new Blob([JSON.stringify(state,null,2)],{type:"application/json"});
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "sauvegarde-courses.json"; a.click();
+  };
+  $("st-import").onclick = () => $("st-file").click();
+  $("st-file").onchange = e => {
+    const f = e.target.files[0]; if (!f) return;
+    const rd = new FileReader();
+    rd.onload = () => {
+      try {
+        const d = JSON.parse(rd.result);
+        if (!d.recipes || !d.plan) throw new Error();
+        state = d; onChanged(); bg.remove(); render();
+      } catch(err){ alert("Fichier de sauvegarde invalide."); }
+    };
+    rd.readAsText(f);
+  };
+};
+
+/* ---------- Navigation ---------- */
+document.querySelectorAll(".tabs button").forEach(b=>{
+  b.onclick = () => { tab = b.dataset.tab; render(); };
+});
+render();
+initSync();
+
+</script>
+</body>
+</html>
