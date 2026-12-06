@@ -127,10 +127,10 @@ async function push(){
   if (!sb || !settings.code) return;
   syncing = true; renderSub();
   try {
-    await sb.from("courses_state").upsert({ code: settings.code, data: state, updated_at: new Date().toISOString() });
-    lastSyncedAt = new Date().toISOString();
-    dirty = false;
-  } catch(e){ console.warn(e); }
+    const { error } = await sb.from("courses_state").upsert({ code: settings.code, data: state, updated_at: new Date().toISOString() });
+    if (error) { window.__sbError = true; window.__sbErrMsg = error.message; console.warn("push:", error.message); }
+    else { lastSyncedAt = new Date().toISOString(); dirty = false; }
+  } catch(e){ window.__sbError = true; window.__sbErrMsg = e.message || String(e); console.warn(e); }
   syncing = false; renderSub();
 }
 
@@ -168,7 +168,7 @@ function initSync(){
   if (!settings.url || !settings.key || !settings.code) return;
   loadSupabase(ok => {
     if (!ok) { window.__sbError = true; renderSub(); return; }
-    sb = window.supabase.createClient(settings.url, settings.key);
+    sb = window.supabase.createClient(settings.url.replace(/\/+$/,"").replace(/\/rest\/v1$/,"").trim(), settings.key.trim());
     syncNow();
     setInterval(syncNow, 30000);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) syncNow(); });
@@ -220,7 +220,7 @@ function renderSub(){
   const items = Object.values(shoppingList()).flat();
   let dot = '<span class="sync-dot" style="background:#94a3b8"></span>local';
   if (!settings.url || !settings.key || !settings.code) dot = '<span class="sync-dot" style="background:#f59e0b"></span>non configuré';
-  else if (window.__sbError) dot = '<span class="sync-dot" style="background:#dc2626"></span>hors ligne';
+  else if (window.__sbError) dot = '<span class="sync-dot" style="background:#dc2626"></span>hors ligne' + (window.__sbErrMsg ? ' · ' + window.__sbErrMsg : '');
   else if (syncing) dot = '<span class="sync-dot" style="background:#3b82f6"></span>synchro…';
   else if (dirty) dot = '<span class="sync-dot" style="background:#f59e0b"></span>en attente';
   else if (lastSyncedAt) dot = '<span class="sync-dot" style="background:#22c55e"></span>synchronisé';
