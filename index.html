@@ -113,9 +113,14 @@ state.checked = state.checked || {};
 state.extras = state.extras || [];
 state.extraMeals = state.extraMeals || [];
 // Fusionne les recettes du catalogue intégré absentes des données locales (nouvelles versions de l'app).
-SEED_RECIPES.forEach(sr => {
-  if (!state.recipes.some(r => r.id === sr.id || norm(r.name) === norm(sr.name))) state.recipes.push(sr);
-});
+function mergeSeed(){
+  let added = false;
+  SEED_RECIPES.forEach(sr => {
+    if (!state.recipes.some(r => r.id === sr.id || norm(r.name) === norm(sr.name))) { state.recipes.push(sr); added = true; }
+  });
+  return added;
+}
+mergeSeed();
 state.recipes.sort((a,b)=>a.name.localeCompare(b.name,"fr"));
 
 function saveLocal(){ try{ localStorage.setItem(LS, JSON.stringify(state)); }catch(e){} }
@@ -156,6 +161,7 @@ async function pull(){
       state.checked = state.checked || {};
       state.extras = state.extras || [];
 state.extraMeals = state.extraMeals || [];
+      if (mergeSeed()) dirty = true;
       saveLocal();
       lastSyncedAt = data.updated_at;
       dirty = false;
