@@ -24,7 +24,8 @@
   .tabs button.active { background:var(--green); color:#fff; border-color:var(--green); }
   .card { background:#fff; border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:10px; }
   .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-  .day { display:grid; grid-template-columns:70px 1fr 1fr; gap:8px; align-items:center; }
+  .day { display:grid; grid-template-columns:70px 1fr; gap:8px; align-items:center; }
+  .slots { display:flex; flex-direction:column; gap:6px; }
   .day label { font-weight:600; font-size:.85rem; }
   .slot-label { font-size:.7rem; color:#94a3b8; margin-bottom:2px; }
   .rec-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:10px; }
@@ -112,6 +113,7 @@ try {
 state.checked = state.checked || {};
 state.extras = state.extras || [];
 state.extraMeals = state.extraMeals || [];
+state.qtyEdit = state.qtyEdit || {};
 // Fusionne les recettes du catalogue intégré absentes des données locales (nouvelles versions de l'app).
 function mergeSeed(){
   let added = false;
@@ -161,6 +163,7 @@ async function pull(){
       state.checked = state.checked || {};
       state.extras = state.extras || [];
 state.extraMeals = state.extraMeals || [];
+state.qtyEdit = state.qtyEdit || {};
       if (mergeSeed()) dirty = true;
       saveLocal();
       lastSyncedAt = data.updated_at;
@@ -373,7 +376,7 @@ function renderPlanning(){
      </div>` +
     DAYS.map(d=>`<div class="card"><div class="day">
       <label>${d}</label>
-      ${SLOTS.map(s=>mealInput(d,s)).join("")}
+      <div class="slots">${SLOTS.map(s=>mealInput(d,s)).join("")}</div>
     </div></div>`).join("") +
     `<div class="card">
        <div class="flex-between"><b>🍽️ Autres repas</b>
@@ -518,7 +521,8 @@ function attachIngredientSuggest(input, box, onPick){
 
 function openExtraDialog(){
   const bg = modal(`<h3 style="margin-top:0">🧺 Ajouter un article hors repas</h3>
-    <div class="row" style="margin-bottom:8px"><input id="ex-name" placeholder="Nom (ex: café, essuie-tout…)" style="flex:1"></div>
+    <p class="note" style="margin-top:0">Tapez quelques lettres pour réutiliser un ingrédient existant (même nom, même unité, même rayon), ou créez un nouvel article.</p>
+    <div class="row" style="margin-bottom:8px"><div class="slot-wrap" style="flex:1"><input id="ex-name" placeholder="Nom (ex: café, essuie-tout…)" style="width:100%"><div class="sugg"></div></div></div>
     <div class="row" style="margin-bottom:8px">
       <input id="ex-qty" type="number" placeholder="Qté" style="width:80px" value="1">
       <input id="ex-unit" placeholder="Unité (g, paquet…)" style="width:130px">
@@ -529,6 +533,12 @@ function openExtraDialog(){
       <button class="primary" id="ex-ok">Ajouter</button>
     </div>`);
   $("ex-name").focus();
+  attachIngredientSuggest($("ex-name"), document.querySelector("#ex-name").parentElement.querySelector(".sugg"), ing => {
+    $("ex-name").value = ing.name;
+    $("ex-unit").value = ing.unit;
+    $("ex-cat").value = ing.cat;
+    $("ex-qty").focus();
+  });
   $("ex-cancel").onclick = () => bg.remove();
   $("ex-ok").onclick = () => {
     const name = $("ex-name").value.trim();
@@ -799,9 +809,10 @@ $("btn-list").onclick = () => {
     ${total===0?'<p class="note" style="font-style:italic">Aucun repas prévu : ajoutez des recettes au planning.</p>':""}` +
     CATS.map(c=>list[c].length?`<div class="cat-title">${c}</div><ul>`+list[c].map(it=>{
       const ok = !!state.checked[it.name];
+      const ql = state.qtyEdit[it.name] !== undefined ? state.qtyEdit[it.name] : it.qtyLabel;
       return `<li class="shop-item ${ok?"done":""}">
         <input type="checkbox" data-n="${esc(it.name)}" ${ok?"checked":""}>
-        <div class="txt"><span class="qty">${esc(it.qtyLabel)}</span> ${esc(it.name)}
+        <div class="txt"><input class="qty-edit" data-n="${esc(it.name)}" value="${esc(ql)}" title="Quantité (modifiable ici sans changer la recette)" style="width:110px"> ${esc(it.name)}
         <div class="for">pour : ${esc(it.recipes.join(", "))}</div></div></li>`;
     }).join("")+"</ul>":"").join("") +
     (total?`<hr><p class="note">${done}/${total} articles cochés <button id="dl-clear" style="margin-left:8px">Tout décocher</button></p>`:"");
@@ -811,6 +822,17 @@ $("btn-list").onclick = () => {
   $("dl-close").onclick = () => bg.remove();
   d.querySelectorAll("input[type=checkbox]").forEach(cb=>{
     cb.onchange = () => { state.checked[cb.dataset.n] = cb.checked; onChanged(); };
+  });
+  d.querySelectorAll(".qty-edit").forEach(inp=>{
+    inp.onchange = () => {
+      const n = inp.dataset.n;
+      const it = items.find(i=>i.name===n);
+      if (!it) return;
+      const v = inp.value.trim();
+      if (v === it.qtyLabel) delete state.qtyEdit[n];
+      else state.qtyEdit[n] = v;
+      onChanged();
+    };
   });
   const clr = $("dl-clear");
   if (clr) clr.onclick = () => { state.checked = {}; onChanged(); bg.remove(); $("btn-list").click(); };
