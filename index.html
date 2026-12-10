@@ -407,6 +407,7 @@ function renderPlanning(){
   };
   $("tab-planning").innerHTML =
     `<div class="row" style="justify-content:flex-end;margin-bottom:8px">
+       <button id="print-week">🖨️ Imprimer</button>
        <button id="dup-week">Dupliquer le jeudi sur la semaine</button>
        <button id="clear-week" class="danger">Vider la semaine</button>
      </div>` +
@@ -465,6 +466,38 @@ function renderPlanning(){
   $("tab-planning").querySelectorAll(".em-label").forEach(inp=>{
     inp.onchange = () => { state.extraMeals[Number(inp.dataset.i)].label = inp.value; onChanged(); };
   });
+  $("print-week").onclick = () => {
+    const nameOf = id => { const r = state.recipes.find(x=>x.id===id); return r ? r.name : ""; };
+    const rows = DAYS.map(d=>{
+      const g = state.plan[d] || {};
+      return `<tr><th>${d}</th><td>${esc(nameOf(g.midi)) || "<i class='vide'>—</i>"}</td><td>${esc(nameOf(g.soir)) || "<i class='vide'>—</i>"}</td></tr>`;
+    }).join("");
+    const em = state.extraMeals.filter(m=>m.rid).map(m=>`<tr><th>${esc(m.label||"Repas")}</th><td colspan="2">${esc(nameOf(m.rid))} <span class="jour">(${esc(m.day)})</span></td></tr>`).join("");
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Menus de la semaine</title><style>
+      @page { size: A4 landscape; margin: 12mm; }
+      body { font-family: Arial, Helvetica, sans-serif; color:#1e293b; }
+      h1 { font-size: 18pt; margin:0 0 2mm; }
+      p { font-size: 9pt; color:#64748b; margin:0 0 6mm; }
+      table { width:100%; border-collapse:collapse; }
+      th, td { border:1px solid #cbd5e1; padding:4mm 4mm; font-size:12pt; text-align:left; vertical-align:top; }
+      th { background:#e2e8f0; width:22%; font-weight:bold; }
+      td { width:39%; }
+      .vide { color:#94a3b8; }
+      .jour { font-size:9pt; color:#64748b; }
+      h2 { font-size:13pt; margin:6mm 0 2mm; }
+    </style></head><body>
+      <h1>🍽️ Menus de la semaine</h1>
+      <p>Jeudi au jeudi suivant — imprimé le ${new Date().toLocaleDateString("fr-FR")}</p>
+      <table>${rows}</table>
+      ${em ? "<h2>Autres repas</h2><table>"+em+"</table>" : ""}
+    </body></html>`;
+    const f = document.createElement("iframe");
+    f.style.position = "fixed"; f.style.right = "0"; f.style.bottom = "0"; f.style.width = "0"; f.style.height = "0"; f.style.border = "0";
+    document.body.appendChild(f);
+    const doc = f.contentWindow.document;
+    doc.open(); doc.write(html); doc.close();
+    setTimeout(()=>{ f.contentWindow.focus(); f.contentWindow.print(); setTimeout(()=>f.remove(), 2000); }, 300);
+  };
   $("dup-week").onclick = () => {
     const src = state.plan[DAYS[0]]||{midi:null,soir:null};
     DAYS.forEach(d=>state.plan[d]={midi:src.midi,soir:src.soir});
