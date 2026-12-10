@@ -103,7 +103,7 @@ const seed = () => ({
 });
 
 let state, dirty = false, syncing = false, lastSyncedAt = null, sb = null;
-let settings = { url:"", key:"", code:"" };
+let settings = { url:"", key:"", code:"", who:"Ghislain" };
 try { settings = Object.assign(settings, JSON.parse(localStorage.getItem("courses-sync-settings")||"{}")); } catch(e){}
 
 try {
@@ -111,6 +111,39 @@ try {
   state = raw ? JSON.parse(raw) : seed();
 } catch(e){ state = seed(); }
 state.checked = state.checked || {};
+// Coches par personne avec horodatage : { "K":{v:true,t:...}, "G":{v:true,t:...} }
+function normChecked(c){
+  const out = {}, T0 = "1970-01-01T00:00:00Z";
+  Object.keys(c||{}).forEach(k=>{
+    const v = c[k];
+    if (v === true) out[k] = {K:{v:true,t:T0},G:{v:true,t:T0}};
+    else if (v && typeof v === "object" && (v.K || v.G || v.v)) {
+      const e = {};
+      if ((v.K && v.K.v) || (v.v && !v.K && !v.G)) e.K = {v:true, t:(v.K&&v.K.t)||v.t||T0};
+      if ((v.G && v.G.v) || (v.v && !v.K && !v.G)) e.G = {v:true, t:(v.G&&v.G.t)||v.t||T0};
+      if (e.K || e.G) out[k] = e;
+    }
+  });
+  return out;
+}
+function setChk(name, who, on){
+  const c = normChecked(state.checked);
+  const p = who === "Karine" ? "K" : "G";
+  if (on) { c[name] = c[name] || {}; c[name][p] = { v:true, t:new Date().toISOString() }; }
+  else if (c[name]) { delete c[name][p]; if (!c[name].K && !c[name].G) delete c[name]; }
+  state.checked = c;
+}
+function mergeChecked(localC, remoteC){
+  const out = Object.assign({}, remoteC);
+  Object.keys(localC).forEach(k=>{
+    if (!out[k]) { out[k] = localC[k]; return; }
+    ["K","G"].forEach(p=>{
+      if (localC[k][p] && (!out[k][p] || (localC[k][p].t||"") > (out[k][p].t||""))) out[k][p] = localC[k][p];
+    });
+  });
+  return out;
+}
+state.checked = normChecked(state.checked);
 state.extras = state.extras || [];
 state.extraMeals = state.extraMeals || [];
 state.qtyEdit = state.qtyEdit || {};
@@ -159,16 +192,19 @@ async function pull(){
   try {
     const { data, error } = await sb.from("courses_state").select("data,updated_at").eq("code",settings.code).maybeSingle();
     if (!error && data && data.updated_at && data.updated_at > (lastSyncedAt||"")) {
+      const localC = normChecked(state.checked);
       state = data.data;
       state.checked = state.checked || {};
       state.extras = state.extras || [];
 state.extraMeals = state.extraMeals || [];
 state.qtyEdit = state.qtyEdit || {};
-      if (mergeSeed()) dirty = true;
+      // Fusion des coches : la modification la plus récente gagne, par personne et par article
+      state.checked = mergeChecked(localC, normChecked(state.checked));
+      const added = mergeSeed();
       saveLocal();
       lastSyncedAt = data.updated_at;
-      dirty = false;
-      render();
+      if (added) { dirty = true; render(); setTimeout(push, 300); }
+      else { dirty = false; render(); }
     }
   } catch(e){ console.warn(e); }
   syncing = false; renderSub();
@@ -800,28 +836,41 @@ function showPhotoReview(bg, recipe){
 $("btn-list").onclick = () => {
   const list = shoppingList();
   const items = Object.values(list).flat();
-  const total = items.length, done = items.filter(i=>state.checked[i.name]).length;
+  const chk = normChecked(state.checked);
+  const myP = settings.who === "Karine" ? "K" : "G";
+  const otherP = myP === "K" ? "G" : "K";
+  const isDone = it => { const c = chk[it.name]; return c && ((c.K && c.K.v) || (c.G && c.G.v)); };
+  const total = items.length, done = items.filter(isDone).length;
   const bg = document.createElement("div");
   bg.className = "modal-bg"; bg.style.justifyContent = "flex-end"; bg.style.padding = "0";
   const d = document.createElement("div");
   d.className = "drawer";
-  d.innerHTML = `<div class="flex-between"><h2 style="margin:0">🛒 Liste de courses</h2><button id="dl-close" class="ghost">✕</button></div>
-    ${total===0?'<p class="note" style="font-style:italic">Aucun repas prévu : ajoutez des recettes au planning.</p>':""}` +
-    CATS.map(c=>list[c].length?`<div class="cat-title">${c}</div><ul>`+list[c].map(it=>{
-      const ok = !!state.checked[it.name];
-      const ql = state.qtyEdit[it.name] !== undefined ? state.qtyEdit[it.name] : it.qtyLabel;
-      return `<li class="shop-item ${ok?"done":""}">
-        <input type="checkbox" data-n="${esc(it.name)}" ${ok?"checked":""}>
+  const itemHtml = it => {
+    const c = chk[it.name] || {};
+    const kOn = !!(c.K && c.K.v), gOn = !!(c.G && c.G.v);
+    const ql = state.qtyEdit[it.name] !== undefined ? state.qtyEdit[it.name] : it.qtyLabel;
+    return `<li class="shop-item ${isDone(it)?"done":""}">
+        <span class="who-chk"><input type="checkbox" class="chk-p" data-n="${esc(it.name)}" data-p="Karine" ${kOn?"checked":""}><b${myP==="K"?' style="color:#2563eb"':""}>K</b></span>
+        <span class="who-chk"><input type="checkbox" class="chk-p" data-n="${esc(it.name)}" data-p="Ghislain" ${gOn?"checked":""}><b${myP==="G"?' style="color:#2563eb"':""}>G</b></span>
         <div class="txt"><input class="qty-edit" data-n="${esc(it.name)}" value="${esc(ql)}" title="Quantité (modifiable ici sans changer la recette)" style="width:110px"> ${esc(it.name)}
         <div class="for">pour : ${esc(it.recipes.join(", "))}</div></div></li>`;
-    }).join("")+"</ul>":"").join("") +
+  };
+  const toBuy = items.filter(it=>!isDone(it)), bought = items.filter(isDone);
+  d.innerHTML = `<div class="flex-between"><h2 style="margin:0">🛒 Liste de courses</h2><button id="dl-close" class="ghost">✕</button></div>
+    <p class="note" style="margin:4px 0 8px">Vous cochez en tant que <b>${esc(settings.who)}</b> (modifiable dans ⚙️). K = Karine, G = Ghislain.</p>
+    ${total===0?'<p class="note" style="font-style:italic">Aucun repas prévu : ajoutez des recettes au planning.</p>':""}` +
+    CATS.map(c=>list[c].length?`<div class="cat-title">${c}</div><ul>`+list[c].filter(it=>!isDone(it)).map(itemHtml).join("")+"</ul>":"").join("") +
+    (bought.length?`<div class="cat-title">✅ Acheté</div><ul>`+bought.map(itemHtml).join("")+"</ul>":"") +
     (total?`<hr><p class="note">${done}/${total} articles cochés <button id="dl-clear" style="margin-left:8px">Tout décocher</button></p>`:"");
   bg.appendChild(d);
   bg.addEventListener("click", e=>{ if (e.target===bg) bg.remove(); });
   document.body.appendChild(bg);
   $("dl-close").onclick = () => bg.remove();
   d.querySelectorAll("input[type=checkbox]").forEach(cb=>{
-    cb.onchange = () => { state.checked[cb.dataset.n] = cb.checked; onChanged(); };
+    cb.onchange = () => {
+      setChk(cb.dataset.n, cb.dataset.p, cb.checked);
+      onChanged(); bg.remove(); $("btn-list").click();
+    };
   });
   d.querySelectorAll(".qty-edit").forEach(inp=>{
     inp.onchange = () => {
@@ -862,6 +911,10 @@ $("btn-sync").onclick = () => {
       <input id="st-key" placeholder="Clé anon public" style="flex:2" value="${esc(settings.key)}">
       <input id="st-code" placeholder="Code foyer (ex: fuchs)" style="width:150px" value="${esc(settings.code)}">
     </div>
+    <div class="row" style="margin-bottom:8px">
+      <label class="note" style="margin:0">Je coche les articles en tant que :</label>
+      <select id="st-who"><option ${settings.who==="Karine"?"selected":""}>Karine</option><option ${settings.who!=="Karine"?"selected":""}>Ghislain</option></select>
+    </div>
     <div class="row" style="justify-content:flex-end">
       <button class="ghost" id="st-export">💾 Sauvegarde fichier</button>
       <button class="ghost" id="st-import">📂 Restaurer fichier</button>
@@ -869,7 +922,7 @@ $("btn-sync").onclick = () => {
     </div>
     <input type="file" id="st-file" accept=".json" class="hidden">`);
   $("st-ok").onclick = () => {
-    settings = { url:$("st-url").value.trim(), key:$("st-key").value.trim(), code:$("st-code").value.trim().toLowerCase() };
+    settings = { url:$("st-url").value.trim(), key:$("st-key").value.trim(), code:$("st-code").value.trim().toLowerCase(), who:$("st-who").value };
     saveSettings(); bg.remove(); sb = null; window.__sbError = false; lastSyncedAt = null; initSync();
   };
   $("st-export").onclick = () => {
