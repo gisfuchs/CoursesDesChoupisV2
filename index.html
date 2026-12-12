@@ -117,10 +117,11 @@ function normChecked(c){
   Object.keys(c||{}).forEach(k=>{
     const v = c[k];
     if (v === true) out[k] = {K:{v:true,t:T0},G:{v:true,t:T0}};
-    else if (v && typeof v === "object" && (v.K || v.G || v.v)) {
+    else if (v && typeof v === "object") {
       const e = {};
-      if ((v.K && v.K.v) || (v.v && !v.K && !v.G)) e.K = {v:true, t:(v.K&&v.K.t)||v.t||T0};
-      if ((v.G && v.G.v) || (v.v && !v.K && !v.G)) e.G = {v:true, t:(v.G&&v.G.t)||v.t||T0};
+      ["K","G"].forEach(p=>{
+        if (v[p] && typeof v[p].v === "boolean") e[p] = { v:v[p].v, t:v[p].t||T0 };
+      });
       if (e.K || e.G) out[k] = e;
     }
   });
@@ -129,8 +130,8 @@ function normChecked(c){
 function setChk(name, who, on){
   const c = normChecked(state.checked);
   const p = who === "Karine" ? "K" : "G";
-  if (on) { c[name] = c[name] || {}; c[name][p] = { v:true, t:new Date().toISOString() }; }
-  else if (c[name]) { delete c[name][p]; if (!c[name].K && !c[name].G) delete c[name]; }
+  c[name] = c[name] || {};
+  c[name][p] = { v:!!on, t:new Date().toISOString() };
   state.checked = c;
 }
 function mergeChecked(localC, remoteC){
@@ -917,7 +918,12 @@ $("btn-list").onclick = () => {
     };
   });
   const clr = $("dl-clear");
-  if (clr) clr.onclick = () => { state.checked = {}; onChanged(); bg.remove(); $("btn-list").click(); };
+  if (clr) clr.onclick = () => {
+    const chk = normChecked(state.checked);
+    Object.keys(chk).forEach(k=>{ chk[k].K = {v:false,t:new Date().toISOString()}; chk[k].G = {v:false,t:new Date().toISOString()}; });
+    state.checked = chk;
+    onChanged(); bg.remove(); $("btn-list").click();
+  };
 };
 
 /* ---------- Panneau de synchronisation ---------- */
