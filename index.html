@@ -180,9 +180,13 @@ async function push(){
   if (!sb || !settings.code) return;
   syncing = true; renderSub();
   try {
-    const { error } = await sb.from("courses_state").upsert({ code: settings.code, data: state, updated_at: new Date().toISOString() });
+    // On ne met plus à jour updated_at soi-même : le serveur (now()) fait foi,
+    // et on récupère l'horodatage serveur pour comparer les synchros sans décalage d'horloge.
+    const { data, error } = await sb.from("courses_state")
+      .upsert({ code: settings.code, data: state })
+      .select("updated_at").maybeSingle();
     if (error) { window.__sbError = true; window.__sbErrMsg = error.message; console.warn("push:", error.message); }
-    else { lastSyncedAt = new Date().toISOString(); dirty = false; }
+    else { if (data && data.updated_at) lastSyncedAt = data.updated_at; dirty = false; }
   } catch(e){ window.__sbError = true; window.__sbErrMsg = e.message || String(e); console.warn(e); }
   syncing = false; renderSub();
 }
